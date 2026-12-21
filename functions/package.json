@@ -3,7 +3,7 @@
   "description": "Cloud Functions for vocab-tool Gemini API proxy",
   "version": "1.0.0",
   "engines": {
-    "node": "20"
+    "node": "24"
   },
   "main": "index.js",
   "dependencies": {

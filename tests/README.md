@@ -1,0 +1,192 @@
+# 学习记录、设备同步与导入复习的本地验收
+
+适用于本地分支 `codex/p0-learning-data`，基于 `410f81d`。测试构造虚拟档案、词库、练习和身份，结束时关闭临时 Firestore 进程。无需登录 Firebase，测试不会读取或修改正式学习记录。
+
+**不要用普通静态服务器直接打开首页来代替隔离测试。** 首页仍保留原项目连接配置，见 `index.html:6590`、`index.html:6972`。测试在执行页面脚本前替换了网络和初始化入口，见 `tests/page.mjs:24`、`tests/local-firestore.mjs:12`。
+
+## 本地复现
+
+本次使用 Windows PowerShell、Node.js 24.13.0 和 Java 17.0.19，并用 Node.js 20.20.2 对照旧版行为。以下命令在仓库根目录运行。首次准备依赖和模拟器需要联网，依赖和模拟器已就绪时，可以直接运行下面的测试命令。
+
+```powershell
+npm ci --ignore-scripts --no-audit --no-fund
+npm ci --prefix functions --engine-strict --ignore-scripts --no-audit --no-fund
+$cache = 'node_modules/.cache/firestore'
+New-Item -ItemType Directory -Force -Path $cache | Out-Null
+$jar = Join-Path $cache 'cloud-firestore-emulator-v1.19.8.jar'
+Invoke-WebRequest -Uri 'https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.19.8.jar' -OutFile $jar
+npm test
+npm run test:rules
+npm run test:browser
+```
+
+浏览器测试使用 `playwright-core` 和本机 Chrome，在临时配置中创建两个独立浏览器会话。测 Edge 时先设置 `$env:VOCAB_CHANNEL='msedge'`，再运行 `npm run test:browser`。身份模拟器来自本机的 `firebase-tools`，本次版本为 15.19.0。默认检查 Windows 当前用户的 npm 全局目录，其他位置可设置 `VOCAB_FIREBASE_TOOLS` 指向含 `lib/emulator/auth/server.js` 的包目录。该入口属于内部实现，升级后需核对路径。见 `tests/browser.mjs:13`。
+
+浏览器测试在内存中替换站点配置，用本地 Firebase SDK、Chart.js、Auth 和 Firestore 模拟器加载页面。页面访问站外网络会被拦截并记为测试失败。词典和 AI 使用固定响应。见 `tests/browser.mjs:27`、`tests/browser-flows.mjs:261`。
+
+模拟器启动前校验文件 SHA-256。已有同版本文件可以用环境变量 `VOCAB_TEST_JAR` 指向它。`npm ci` 会重新创建根目录的依赖目录，模拟器应在这一步之后准备。测试仅绑定 `127.0.0.1` 的临时端口，项目 ID 为 `demo-vocab-local`。配置见 `tests/local-firestore.mjs:12`。参考 [Firebase 本地模拟器说明](https://firebase.google.com/docs/emulator-suite/connect_firestore)和 [Firebase 身份令牌校验说明](https://firebase.google.com/docs/auth/admin/verify-id-tokens)。
+
+## 云函数与模型兼容性
+
+云函数使用第二代 HTTP 入口 `geminiProxy` 和 Node.js 24。Firebase 配置、包声明和锁文件需要匹配，见 `firebase.json:5`、`functions/package.json:6`、`tests/check-project.mjs:57`。安装依赖和准备发布时请使用 Node.js 24。Node.js 20 仅用于对照旧版行为，已过[官方列出的停用日期](https://docs.cloud.google.com/functions/docs/runtime-support)。[Firebase 的运行时说明](https://firebase.google.com/docs/functions/manage-functions)指出，配置文件中的 runtime 优先于包声明。
+
+| 服务 | 现有服务端密钥名 | 可选的服务端模型参数 | 默认值与核对依据 |
+| --- | --- | --- | --- |
+| Gemini | `GEMINI_API_KEY` | `VOCAB_GEMINI_MODEL` | `gemini-3.5-flash-lite`，备用 `gemini-3.1-flash-lite`，见[模型迁移表](https://aistudio.google.com/docs/deprecations#gemini-2.5-flash-models)和[结构化输出说明](https://aistudio.google.com/docs/structured-output) |
+| DeepSeek | `DEEPSEEK_API_KEY` | `VOCAB_DEEPSEEK_MODEL` | `deepseek-flash`，见[模型列表](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)和 [JSON 输出说明](https://api-docs.deepseek.com/zh-cn/guides/json_mode/) |
+
+默认值和参数定义见 `functions/index.js:22`。切换模型时只填写同一服务商的模型名，需先核对目标模型支持的输入格式和请求参数。请勿将密钥放进页面、测试数据、日志或版本库。正式环境的权限和额度需单独核对。客户端传入的地址和模型名不会改变服务端路由。
+
+`npm run test:rules` 使用本机模拟器和虚拟密钥，覆盖两家接口的响应格式、缺字段、截断、限流、网络异常和服务端模型切换。脚本还会比对模拟档案、错题记录以及文档更新时间，见 `tests/local-firestore.mjs:25`、`tests/firestore-emulator.mjs:806`。上游调用限时 90 秒，早于页面的 110 秒。默认主模型明确返回 HTTP 503 时，使用相同请求向 Gemini 3.1 Flash-Lite 尝试一次。两次调用共享 90 秒。鉴权失败、限流、超时、响应不完整和自选模型均不触发此切换，见 `functions/index.js:71`。选择题仍按原有流程只为缺失或无效的题目请求备选模型，见 `functions/index.js:43`、`index.html:10416`、`vocabulary-import.mjs:133`。
+
+## 验收内容
+
+| 范围 | 验收方式 | 主要代码 |
+| --- | --- | --- |
+| 错题、档案 | A、B 各有全对与答错场次。归档 A 后，A 的历史、分析和 B 的记录保持原样。A 可见新错题，恢复后重新看到全部旧错题。归档档案也可恢复。 | `learning-data.mjs:106`、`index.html:13041`、`index.html:14664` |
+| 身份与旧资料 | 新场次固定使用开始时的档案 ID。改名保留旧名映射，重用旧名不继承记录。无法唯一匹配、缺失结束时间的资料在设置里显示数量，两者可能重叠。 | `learning-data.mjs:22`、`index.html:8055`、`index.html:9285`、`index.html:14642` |
+| 作答与时长 | 核对逐词对错、总分、分母、用时，覆盖听写、拼写、跟拼、重测、跟打、选择、卡片及句子填空。未答不计错，零作答不写入，重复完成只保存一次。 | `learning-data.mjs:111`、`index.html:9998`、`index.html:11033`、`index.html:12011` |
+| 卡片和熟记 | 预习不写入，复习翻完用完成数记录进度，供复习排程使用。翻卡和手动熟记均不计入测试正确率。旧卡片对错矛盾时只在读取副本中标为未知。熟记按档案生效，30 天到期或后续答错解除保护。 | `learning-data.mjs:66`、`learning-data.mjs:142`、`index.html:8184`、`index.html:11234` |
+| 分析 | 逐词取最近的有效练习时间。新旧错题名称与立即重测都归为错题训练，保留练习量，排除在正式作答的掌握度分母之外。 | `learning-data.mjs:63`、`index.html:14118` |
+| 同步与权限 | 先验身份和设备，再读取共享档案。旧设备恢复连接不自动复制个人数据。首次加入已有空间时，有本机数据可选择仅连接或合并，同名合并需要明确选择。冲突暂停，来源不改写，重复合并不重复计数。 | `functions/access.js:43`、`index.html:7653`、`index.html:7859`、`learning-data.mjs:173` |
+| 服务端 | 测试拒绝跨空间访问、改写或删除旧场次、自行授权、非所有者改词库和客户端覆盖排行榜。验证云函数 HTTP 请求的身份检查、词典未配置回退和排行榜事务。 | `firestore.rules:8`、`firestore.rules:49`、`firestore.rules:93`、`functions/index.js:170` |
+| 老版汇总 | 两个历史页面的看词打字模式曾写入空逐词列表。只在总词数、得分及已有正确率一致时计入汇总，不推断单词错对。 | `index-old.html:1733`、`index20260605.html:2071`、`learning-data.mjs:81`、`index.html:14169` |
+| 导入 | 支持中英空格、短语、#、两列粘贴和常见两列 CSV。无效行显示行号并暂停。TXT、CSV、TSV、DOCX、XLSX 均在本机读取。图片和 PDF 需要上传识别，缺少释义时提交对应英文，选择 AI 分组时提交预览中的词义对。旧版 XLS 与 DOC 需先转换。 | `practice-input.mjs:48`、`practice-input.mjs:92`、`index.html:10044`、`index.html:13115` |
+| 精选复习 | 沿用 65% 熟悉词目标，断练满 7 天且候选超过 10 词才混排。按实际配额取整，某一组不足用另一组补齐。首页、词单和练习共享本次选择。 | `learning-data.mjs:302`、`index.html:8856`、`tests/browser-flows.mjs:465` |
+
+`npm run test:rules` 使用 JSDOM 和模拟身份验证器，覆盖从旧记录到新增场次的模拟器联测。见 `tests/firestore-emulator.mjs:499`。`npm run test:browser` 另行验证桌面和窄屏、跨设备监听、改名刷新、档案和错题归档与恢复、分析图表、卡片、输入保护及完整 15 词练习。
+
+### P1 记忆和首页
+
+| 范围 | 验收方式 | 主要代码 |
+| --- | --- | --- |
+| 记忆阶段 | 按档案、英文和本地日期统计独立听写或拼写。同日跨场最多晋级一次。当日有独立回忆错误就重置，当场重测不消除这次错误。仍沿用 1、2、4、7、15、30 天的间隔阶梯以及手动速验保护。 | `learning-data.mjs:245`、`learning-data.mjs:257`、`index.html:8243` |
+| 跟打与辨析 | 跟打五遍仍计五次作答。翻卡、跟打、选择和带选项填空不直接晋级。只有辅助练习的新词次日可自测，继续跟打不会推迟。题型不明时保留成绩，不推断独立回忆。 | `tests/app.test.mjs:306`、`index.html:8243` |
+| 掌握度 | 只有正式听写、拼写进入单词掌握度。至少连续两个不同练习日独立通过，还要满足原正确率、衰减和新近程度条件。辅助题仍有原始成绩，翻卡和熟记仍不计正确率。旧数据不回写，重算后分组与复习顺序可能变化。 | `index.html:14138`、`index.html:14238` |
+| 跟打加载 | 原词先显示，同词复用正在进行的词典请求。模拟音标在答对后才返回，核实答案和下一题按钮保持原样。即时重测和单遍复习显示实际题量。 | `index.html:10940`、`index.html:10953`、`tests/app.test.mjs:468` |
+| 首屏 | 默认收拢复习详情，可直接开始，也能切范围、换模式、查全部词单和验证熟记。以 30 个待复习词、未选系统词库、默认题型为样本，等字体和窗口过渡结束，在七种视口核对首屏按钮、导航和题型行列。另测深色模式与窄屏切换四个分区。 | `index.html:5364`、`index.html:8825`、`tests/browser-flows.mjs:115` |
+| 选词 | 先读词库，展开才按词库查单元，展开或快选才按单元查单词。按需读取聚合计数，有已移除词条时核对实际可见词数。用查询参数和调用次数检查折叠、重复点击、失败重试、空单元、关闭重开。未选词时的随机出题和管理操作仍有各自的读取流程。 | `library-picker.mjs:28`、`library-picker.mjs:63`、`library-picker.mjs:165`、`index.html:14081`、`tests/app.test.mjs:351`、`tests/app.test.mjs:405` |
+| 选词与复习范围 | 确认后才替换选词，可直接开始或确认后返回。管理页变更会更新相关选词。已选词复习及随机保鲜只看确认过的单词，排除取消勾选、词库管理和临时练习的干扰。浏览器核对前后 N、整单元、跨单元、刷新恢复、五遍跟打和原始数据。 | `index.html:8180`、`index.html:14101`、`tests/browser-flows.mjs:167` |
+
+### P2 识别、导入与学习分析
+
+| 范围 | 校验方式 | 主要代码 |
+| --- | --- | --- |
+| 文档读取 | 用 ZIP 构造有正文、表格的 DOCX 和含共享字符串、内联文字的 XLSX，核对两张表中的 1 个词和 3 个词。公式和损坏文档均暂停，保留草稿。XLSX 使用 A 列英文、B 列中文，含隐藏表、隐藏行或公式的表需先核对。 | `office-input.mjs:35`、`office-input.mjs:55`、`tests/browser-flows.mjs:500` |
+| 识别与翻译 | 云函数通过模拟响应核对图片与 PDF 分发、分段、空结果和截断。只翻译缺义英文，每批 40 个，乱序时按英文对齐。重复答复、缺失、无效释义标为未知。无可靠中文提示时，听写和跟打仍可保留英文，快速导入暂停。 | `functions/index.js:217`、`vocabulary-import.mjs:31`、`tests/firestore-emulator.mjs:66` |
+| 逐词校对 | 校对时可直接修改原文。优先使用已有单元标题，否则由用户选择提交词表给 AI。每批最多 120 词，返回编号逐个核对，跨批次汇总同名单元。编辑后旧预览失效，关闭后迟到的结果不覆盖新稿。 | `index.html:14958`、`index.html:15046`、`vocabulary-import.mjs:64`、`tests/app.test.mjs:577`、`tests/app.test.mjs:679` |
+| 追加与新建 | 采用身份校验、目标检查和事务。追加只新增词条，遇到同词保留原义。按单元创建时在同一事务建立库、单元和单词。请求号对应的回执保存在独立路径，不写入学习记录。管理页整单元保存前重新读取，比对打开时的词条快照。 | `functions/import-vocabulary.js:111`、`functions/import-vocabulary.js:148`、`index.html:15085`、`index.html:14001` |
+| 失败恢复 | 同一预览保存时双击和丢失回执后重试，校验返回总数。测试未授权、目标变更、提交前中断、505 词、上限及超限。浏览器逐字段比较追加前后的旧词和模拟学习记录。 | `tests/firestore-emulator.mjs:320`、`tests/firestore-emulator.mjs:373`、`tests/browser-flows.mjs:531`、`tests/app.test.mjs:650` |
+| 题目质量 | 仅为漏题或不合格题目调用备用模型，四项去重并保留唯一英文答案。译文有缺失时四个选项统一只显示英文。填空题按原词和原提示匹配，缺题、重复、空格或选项异常不开始。 | `vocabulary-import.mjs:113`、`vocabulary-import.mjs:133`、`functions/index.js:297`、`tests/app.test.mjs:705` |
+| 分析与练习 | 总题次、不同词数与正式听写拼写分开。计时不全展示覆盖量。趋势取最近 6 个有成绩的练习日，比较两组各 3 天的答对题数占比，差值用百分点表示。建议优先薄弱词，再选待自测和到期词，排除熟记保护期及缺中文提示的词。点击后最多练 10 个。 | `learning-data.mjs:337`、`learning-data.mjs:350`、`index.html:14118`、`index.html:14551`、`tests/app.test.mjs:509` |
+
+本轮快速导入单文件限制为 10 MiB，本地 Office 文档读取的 XML 累计上限为 16 MiB。一次快速入库最多 150 个单元、2000 个词，服务端核对后的内容上限为 2 MiB。达到限制时提示拆分，不会自动截取前一部分。见 `practice-input.mjs:92`、`office-input.mjs:6`、`functions/import-vocabulary.js:111`、`functions/import-vocabulary.js:144`。
+
+仓库自动测试使用模拟响应，不产生 AI 费用。本次单独获准使用自造词表、PNG 和 PDF 做了官方接口抽测，覆盖识别、翻译、释义核对、例句、单词卡、选择题、填空和分组。这些样例只能验证接口与典型输出，无法衡量准确率、长期稳定性或生产时延。文档测试用本地构造的 OOXML 样本。浏览器用浅色与深色视口检查快速导入、学习分析与直接开始拼写。
+
+### 模拟备份和恢复
+
+`tests/browser-flows.mjs:33` 只接受 `demo-vocab-local` 回环地址模拟器。对练习、档案和偏好做内存 JSON 序列化，将测试记录恢复到另一个空目录，再比较文档 ID、字段、时间戳和来源。配对和权限文档不在此演练范围。测试结束后不保存用户数据，不提供正式库还原命令。
+
+上述自动测试没有访问生产环境，没有使用真实身份、真实学习记录、付费模型、在线发音或麦克风。窄屏是本机浏览器视口测试，未在实体手机上运行。
+
+
+## 复查后的六项 P0 回归
+
+以下用例包含在上面的三条测试命令中。浏览器临时页面在单场提交处注入延迟、提交前失败和回执丢失。成功路径仍调用本机 SDK 和模拟器，测试注入只存在于 `tests/browser.mjs:43`。
+
+| 情形 | 通过标准与定位 |
+| --- | --- |
+| 旧档案改名、原名复用与再次合并 | 先核对稳定 ID、来源映射和已存在的场次，归属矛盾则暂停。映射为目标空间下 `mergeOwners/{uid}/profiles/{sourceId}` 的只增文档。原场次、原副本和原档案均不回写。见 `learning-data.mjs:173`、`firestore.rules:41`、`tests/learning.test.mjs:287` |
+| 档案切换与归档 | 另一设备归档学员后撤掉旧重测入口，已绑定的原场次保持归属。卡片转练习也要核对身份和空间。见 `index.html:10792`、`tests/browser-flows.mjs:656` |
+| 保存中追加答案 | 结算立即冻结逐词答题数据。模拟写入等待时按键或点击不会追加答案，页面与数据库按同一份明细计分。见 `index.html:9998`、`index.html:11033`、`tests/app.test.mjs:724` |
+| 写入失败与回执丢失 | 先将待存场次写入浏览器 IndexedDB，保留原编号和原档案。重试前核对服务端原件，冲突不覆盖，确认后清除待存副本。浏览器存储不可用时只保留本页副本并提示。见 `practice-store.mjs:78`、`index.html:9867`、`index.html:9920` |
+| 离线缓存与分批中断 | 合并前后读取服务端快照，缓存、待提交写入及不完整场次不能报告合并成功。401 场第二批中断，重试只补缺项。见 `index.html:7859`、`tests/firestore-emulator.mjs:600`、`tests/firestore-emulator.mjs:718` |
+| 超长练习 | 2,000 个长释义词实际导入，页面展开五遍，模拟注入 10,000 次作答，核对每个字段和分数。分段使用同一批原子写入，缺段暂缓统计，旧单文档仍按原格式读取。见 `practice-store.mjs:12`、`practice-store.mjs:24`、`practice-store.mjs:46`、`tests/firestore-emulator.mjs:628` |
+
+新场次以约 480 KiB 的保守估算值分段，开练前的作答明细预算为 5 MiB。预算基于每题的 UTF-8 字节数和预留开销，供本应用预检。超出预算时提示减少遍数或分组选词，保留原词表。每段的 `sessionPart` 标明整场 ID、从零开始的序号和分段总数。统计、错题、复习与合并必须先按整场读取。旧客户端不了解分段，后续发布前需协调缓存升级、前端模块和规则。
+
+除原有备份演练，还在本地独立空目录恢复了包含新映射和长场次的模拟样本，按路径、字段、时间戳及逐题内容复核。见 `tests/firestore-emulator.mjs:688`。本机未确认的记录只存在原浏览器，正式备份前应核对是否仍有待存项。正式数据库及真实身份均未使用。
+
+## 复查后的 P1 回归
+
+| 场景 | 本地核对方法和限制 |
+| --- | --- |
+| 词库和单元归档 | 在管理页归档后验证选词、快速导入和随机题库不使用已归档内容。模拟器核对 2,000 词单元和整库归档、恢复前后的原始文档。归档只隐藏内容，公共词库的原有读取范围不变。见 `index.html:13610`、`functions/import-vocabulary.js:28`、`tests/firestore-emulator.mjs:628` |
+| 单词编辑 | 同时提交两份不同释义，核对只有一份生效，另一端保留草稿并提示差异。确认移除才保存，恢复优先保留当前同名词，原件仍在归档。词库练习开场前按所选单元和词条 ID 核对缓存。见 `index.html:13981`、`index.html:12433`、`tests/firestore-emulator.mjs:447`、`tests/app.test.mjs:1026` |
+| 私有词库 | 旧公共库与选词保持可用，首页可选择私有范围。验证其他匿名身份和公共词库管理员不能读取私有数据，切换身份不会自动带入别人的私有选词。私有库绑定登录身份，清除匿名身份可能无法找回。同步空间中保存的练习内容仍对该空间成员可见，调用 AI 时仍会发送所需资料。见 `firestore.rules:71`、`index.html:7040`、`tests/browser-flows.mjs:776` |
+| 设备撤销 | 新建空间的创建者管理其他设备，成员可以撤销本机。无法核实创建者的旧空间保留原邀请能力，只能撤销本机并需留有另一台设备。撤销使未使用的配对码失效，旧历史不能绕过撤销，重新配对需要新码。在线测试核对答题中断、刷新、配对、补存。撤销不能远程清除设备先前已下载的内容。见 `functions/access.js:43`、`index.html:7755`、`tests/browser-flows.mjs:747`、`tests/browser-flows.mjs:827` |
+| 档案与授权 | 归档、恢复统一通过服务端事务，两个设备分别归档最后两个档案时必须保留至少一个。拒绝通过客户端直接改归档状态。见 `functions/access.js:228`、`firestore.rules:37`、`tests/firestore-emulator.mjs:263` |
+| 来源、提示和成绩 | 错题出题失败不改变系统选词，填空按实际批次轮换。拼写和听写按作答时的提示记录，混合场次可识别。缺释义时本题提示改听写。翻卡迟到的请求不能覆盖当前卡。见 `tests/app.test.mjs:894`、`tests/app.test.mjs:912`、`tests/app.test.mjs:930`、`tests/app.test.mjs:939`、`tests/app.test.mjs:960` |
+| 旧记录和输入 | 旧页面入口转往新版，保留原记录的只读兼容。日期未知错题仍显示，缺失逐词明细说明原因，合法旧汇总照常计分。直弯撇号统一统计。三列 CSV 暂停并提示，带引号的逗号保留。见 `tests/app.test.mjs:996`、`tests/app.test.mjs:1011`、`tests/app.test.mjs:1058`、`tests/learning.test.mjs:337` |
+| 排行榜 | 按 A 启动同时计入首字母。只在用户填入公开昵称并同意后才提交本轮成绩，服务端拒绝缺少确认的请求。已发布的旧榜单没有改写。见 `index.html:11549`、`functions/index.js:192`、`tests/app.test.mjs:980` |
+
+新增恢复演练在同一模拟器下使用独立根目录，逐路径核对 6 份成员和配对资料、4 份档案和学习偏好及练习、4 份公共词库资料、5 份私有词库资料、2 份导入回执，共 21 份。验证保留已撤销状态，副本没有激活授权。见 `tests/firestore-emulator.mjs:456`。仅验证模拟数据，未访问正式环境。
+
+## 复查后的 P2 回归
+
+| 范围 | 可核对的结果 |
+| --- | --- |
+| 历史读取和保存 | 打开空间后，首次快照加载该空间完整历史。后续仅解析变动文档，待确认写入不提前计分。保存成功或返回首页复用订阅。连接中断时提示状态并保留已有显示，恢复后重新核对。切换空间先验证权限，旧回调不能覆盖新空间。见 `practice-history.mjs:61`、`index.html:9197`、`tests/app.test.mjs:1071`、`tests/app.test.mjs:1105` |
+| 计算与隔离 | 用全量重组、错题、掌握和记忆计算逐项核对增量结果。测试旧名冲突、改名、切换、归档、恢复、缺段补回和写入回滚。复习只复用历史统计，按当前时间重算熟记期限和复习优先级。见 `practice-history.mjs:117`、`index.html:8243`、`tests/learning.test.mjs:350`、`tests/learning.test.mjs:412`、`tests/app.test.mjs:1186` |
+| 错题列表 | 每次显示 50 组，展开时才创建逐词明细。全选、反选、最新几组和启动练习都按完整错题范围处理。逐个比对 113 组虚拟场次。窄屏测试模拟其他客户端写入 101 场，显示 50 组时对最近 3 组反选后可启动 98 词，未答退出后逐条核对原件。见 `index.html:12870`、`index.html:12936`、`tests/app.test.mjs:1140`、`tests/browser-flows.mjs:845` |
+| 数据保留 | 索引仅用于页面显示和计算，没有迁移或重写历史。跨空间合并前后仍用服务端全量原件核对，保存重试仍按原始场次编号检查。缓存不完整时有提示，不能用缓存代替合并核验。见 `index.html:7859`、`index.html:9867` |
+
+`npm run test:history` 用固定的 100、1,000、3,000 场样本，每场 12 道题，两个档案各半。每种规模在独立进程运行三次，输出各阶段耗时、强制回收后的进程堆用量、集合主动查询次数、订阅数及文档解析次数。逐轮校验读取、计分、渲染数及原件一致性。耗时只用作本地对照，堆用量包含模拟页面和样本。未测正式网络、服务商账单或真实用户设备。首批仍要读取完整历史，主动选择全部展开会加载全部明细。见 `tests/history-benchmark.mjs:17`、`tests/history-benchmark.mjs:94`。
+
+`npm run test:bundle` 从清单复制源码到独立空目录，核对相对导入、依赖锁、许可文件、规则及云函数入口，逐个检查语法并在副本运行单元和页面测试。复用已安装的 npm 包，排除本机环境变量文件、身份配置、数据库及 Git 历史。发布准备时用 `node tests/check-project.mjs --require-tracked` 核对清单中每个文件均在 Git 索引内。这样可避免 PowerShell 和 npm 转发参数时遗漏跟踪检查。缺项时会给出路径并失败。该命令不暂存、不提交、不部署。见 `tests/check-project.mjs:9`、`tests/check-project.mjs:31`、`tests/check-project.mjs:76`。
+
+## 上线前复查的三项 P0 回归
+
+| 问题 | 本机核对方法 |
+| --- | --- |
+| 空间切换 | 模拟同步码写入超出配额、存储拒绝读写、目标监听注册失败。分别核对同 ID 与不同 ID 档案的页面名称、活动路径、旧监听和实际写入目标。仅个人偏好保存失败时，当前档案仍可正常使用，设置页提示下次打开时核对。见 `index.html:7653`、`index.html:7959`、`index.html:9285`、`tests/app.test.mjs:1204`、`tests/browser-flows.mjs:922` |
+| 旧名复用 | 有档案 ID 时以 ID 为准。旧姓名不能唯一对应、练习早于同名档案建立，或档案有创建时间而场次起止时间均缺失时，设置里的用户管理显示只读核对清单。原文保留，待核实项不进个人统计，来源仍有待核实记录时暂停合并。无创建时间的旧档案继续兼容已有的唯一名称匹配，时间不会用于挑选同名者。见 `learning-data.mjs:26`、`learning-data.mjs:193`、`index.html:8060`、`tests/learning.test.mjs:439`、`tests/app.test.mjs:1397` |
+| 身份变化 | 退出或更换登录身份时停下练习，关闭旧题、语音、弹窗和导入草稿，阻止迟到请求回填。仅把已判分且未提交的题目放入原身份、空间和档案的本机待存队列。用模拟器核对私有原词和队列，模拟原身份返回后重试。原匿名身份失效后无法保证找回，浏览器拒绝持久化时本页提示不要关闭或刷新。见 `index.html:6892`、`index.html:9982`、`tests/app.test.mjs:1276`、`tests/app.test.mjs:1345` |
+
+## 上线前复查的四项 P1 回归
+
+| 场景 | 本机核对方法 |
+| --- | --- |
+| A2 个人档案跨标签页 | 在甲答题时用第二页归档甲。第一页仍将已开始的练习保存到甲，下一场归乙，刷新后逐字段核对。另模拟监听延迟和仅有缓存的快照。新练习和手动熟记需要联网核对当前档案，未能确认时暂停。见 `index.html:7404`、`index.html:9297`、`tests/app.test.mjs:1468`、`tests/browser-flows.mjs:1110` |
+| A4 并发重名 | 在空名册中并发新建，另让两份档案同时改为同名。两种情况下都只有一笔成功。同一服务实例内按空间顺序写入，另用两个互不共享队列的服务端连接核对事务冲突和设备撤销。读档案时事务已关闭可重试一次，重新核对授权和名册。提交后回执不明时不自动重放。新建、改名与复制由服务端按空间校验，含已归档档案，比较时统一全半角、首尾空白和大小写。写后按回执编号确认。既有重名按编号提示，保留原件，同一名册有重名时暂停跨空间合并。见 `functions/access.js:130`、`functions/access.js:166`、`firestore.rules:34`、`learning-data.mjs:173`、`tests/firestore-emulator.mjs:154`、`tests/firestore-emulator.mjs:769`、`tests/learning.test.mjs:490`、`tests/app.test.mjs:1577`、`tests/browser-flows.mjs:1137` |
+| B2 归档后的待存记录 | 模拟归档后提交失败，刷新仍显示当前登录身份的待存总数。概览按原有索引键计数，其他档案不展示题目、答案或同步码。恢复并切回原档案后单独重试，原编号只存一次。另一页待存副本消失后，只在服务端核对原场次和每道题完全一致时撤去提醒。未确认的原件仍需保留。见 `practice-store.mjs:104`、`index.html:9739`、`index.html:9790`、`index.html:9858`、`tests/app.test.mjs:1618`、`tests/browser-flows.mjs:1160` |
+| C1 随机题池 | 未手选词时，选择题和句子填空每次都从服务端读取当前范围的词库、单元和词条，增加了读取量。改释义后核对新题，归档单元或整库时不得从中出题，恢复后重新可用。另测词条移除、切换词库范围和未确认快照。见 `index.html:7090`、`index.html:11894`、`index.html:12764`、`index.html:13314`、`tests/app.test.mjs:1537`、`tests/app.test.mjs:1598`、`tests/browser-flows.mjs:1210` |
+
+待存记录仍依赖原浏览器和登录身份。备份正式数据前，还需核对各设备的待存提示，避免清除本机存储。未来发布要协调带 `manageProfile` 的云函数、规则与页面。新规则会拒绝旧页面直接新建或改名，旧标签页应先结算练习并确认保存后再刷新。见 `functions/index.js:179`、`firestore.rules:34`。这些回归用例只在本地使用模拟数据和模拟服务。
+
+## 上线前复查的 P2 回归
+
+### A3 刷新后继续未结算的练习
+
+首页的「未完成的练习」按登录身份、空间和档案列出本浏览器的草稿。每场可以继续或单独确认放弃。草稿不计入成绩、错题、复习计划和学习分析。已判分的题在结算时沿用开场编号，继续沿用原有的待存和重试流程。登录身份切换时，仍按 P0 规则把已判分的内容转入原身份待存。见 `index.html:5357`、`index.html:9511`、`index.html:9982`。
+
+| 场景 | 本机核对方法 |
+| --- | --- |
+| 原复现与多次恢复 | 先保存一场，再练两题。第二题输入一半、答错后跟拼、跟拼完成后分别刷新。核对题序、输入、按题判分和原成绩，第二页不能接管。隔日继续保留开场时间，排除中断时长。见 `index.html:9627`、`index.html:9973`、`tests/browser-flows.mjs:1304`、`tests/app.test.mjs:1680` |
+| 不同模式与多场草稿 | 320 像素宽度下验证多份进度、取消和确认放弃、跟打原遍次。核对选择题和句子填空的原题、选项、反馈，听写保留输入。预习卡不写成绩，复习卡翻完才记录，单独计入复习进度。见 `tests/browser-flows.mjs:1400`、`tests/browser-flows.mjs:1437`、`tests/browser-flows.mjs:1495` |
+| 隔离与冲突 | 更换身份、学员或空间后核对不可见。恢复前核对授权、编号、题面、作答顺序、待存和服务端记录。离线或内容矛盾时保留原件。待存与草稿并存时，补存成功后只清理逐题吻合的副本。见 `practice-store.mjs:185`、`practice-store.mjs:201`、`index.html:9569`、`index.html:9888`、`tests/learning.test.mjs:566`、`tests/app.test.mjs:1708`、`tests/app.test.mjs:1734`、`tests/browser-flows.mjs:1358` |
+| 刷新和存储故障 | 在独立的 IndexedDB 数据库中保存题面，后续增量更新。当前标签页用 sessionStorage 暂存未完成写入的进度，刷新后校验再补写。禁用存储或配额不足时核对风险提示和正常结算。见 `practice-store.mjs:131`、`index.html:9393`、`index.html:9431`、`index.html:9504`、`tests/app.test.mjs:1765` |
+
+恢复需要同一浏览器保留站点数据、同一登录身份、原空间和档案，以及联网核对。草稿不会同步到新设备。IndexedDB 或 Web Locks 不可用时，请在当前页结算并确认保存。清除站点数据、原匿名身份丢失或浏览器在写盘前被强制终止，都可能影响恢复。A-Z 和进阶打字计时挑战沿用原流程。
+
+## 看中文写单词试卷
+
+在「系统词库」「新词录入 / 拍照」或「错题攻坚」选好词，点「生成试卷」。还没选词时，可以从系统词库的出卷入口选单元，点「确认并出卷」。默认按当前词序取前 20 题，少于 20 题则全选。可以改卷名和题量、选择全部、随机抽题或恢复原序。切换输出方式保留本次题序。见 `index.html:12593`、`index.html:14106`。
+
+| 功能 | 本机核对方法 |
+| --- | --- |
+| 组题 | 核对重复条目、缺失释义和含答案的提示。相同中文提示合成一题，接受词表中对应的任一英文。缺失中英文的条目在预览中提示。新词录入沿用原有文件解析、缺义翻译和错误提示。见 `practice-input.mjs:104`、`tests/learning.test.mjs:606` |
+| 打印与 Word | 选择「学生卷」或「参考答案」分别打印或下载。浏览器的打印窗口可以另存 PDF。用 25 道题检查纸张、题号、题序、答案隔离、输入保留和历史记录。Word 使用原有本地 ZIP 库生成可编辑的 A4 表格。见 `office-input.mjs:112`、`index.html:12532`、`tests/browser-flows.mjs:1528` |
+| 在线交卷 | 可以跳题、清空、修改、定位空题和暂存退出。交卷前未答题需要二次确认，确认后按错误计。交卷自动保存到开场学员的拼写记录，更新错题本、复习计划与学习分析。答对同义词记录实际匹配的词，答错或空题按题面对应的第一个词记错。保存整卷用时，单题用时为 `null`，未上传学生输入原文。见 `practice-input.mjs:128`、`index.html:12728`、`tests/learning.test.mjs:623` |
+| 草稿与故障 | 未交卷草稿留在本浏览器。切换身份后核对隔离，原身份返回后核对逐题内容与同一场次编号。模拟重复交卷、异常草稿、回执中断和提交失败，确认只增加一场。见 `practice-store.mjs:255`、`tests/app.test.mjs:1829`、`tests/app.test.mjs:1850`、`tests/app.test.mjs:1868`、`tests/browser-flows.mjs:1692` |
+
+运行 `npm run test:browser` 时可指定已存在的 `VOCAB_SHEET_DIR` 本地目录，保存模拟试卷、答案和界面截图。设置 `VOCAB_CHANNEL` 为 `chrome` 或 `msedge` 可分别测试两个浏览器。输出只含模拟词表，测试不会连接正式站点。
+
+## 后续发布前需核对
+
+- 本轮未读取正式数据，未作生产备份或迁移。先取得授权，再备份正式数据并在隔离副本中核对档案映射和可恢复性。只有浏览器全局或昵称缓存的熟记标记保留原值，无法确认归属时不会自动套用，部分词可能重新出现。
+- 旧空间中，未被撤销的原身份可以凭该身份在相同同步码下的历史场次恢复资格。新设备需要有邀请权限的设备生成的 10 分钟一次性配对码。旧身份全丢失、从未练习或归属有争议的旧空间需人工核实。断开只切回本机，保留该设备的成员资格。配对是按空间授权，成员可访问同一空间的全部档案。
+- 词库管理受创建者身份或 `libraryAdmin` 声明限制。先确认老词库的管理人和有效身份。服务端按身份限流，无法单凭匿名身份限制不同设备的累计费用。见 `firestore.rules:16`、`functions/access.js:25`。
+- 已从本地旧页面清除硬编码的服务密钥值，旧入口会转至新版。已打开的旧标签页需要刷新后再练习。Git 历史和仍在运行的旧版可能保留旧值。发布前需在服务商处轮换仍有效的密钥，核对服务端 `MW_LEARNERS_KEY`。未配置时保留词典回退。见 `functions/index.js:198`。
+- 新前端依赖 `learning-data.mjs`、`practice-history.mjs`、`practice-store.mjs`、`practice-input.mjs`、`library-picker.mjs`、`vocabulary-import.mjs`、`office-input.mjs`、`vendor/` 下的 JSZip 脚本及许可文件，以及带身份令牌的云函数，旧前端不具备这些权限逻辑。发布需协调页面、模块、云函数和规则，先在隔离环境验证兼容性。本轮未执行发布。

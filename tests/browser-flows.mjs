@@ -1,0 +1,1705 @@
+import assert from 'node:assert/strict';
+import {setTimeout as pause} from 'node:timers/promises';
+import {createRequire} from 'node:module';
+import {timeMs} from '../learning-data.mjs';
+
+const root='artifacts/vocabulary-29bb0';
+async function until(check,label){
+    for(let i=0;i<100;i++){
+        if(await check())return;
+        await pause(50);
+    }
+    assert.fail('未达到预期状态 '+label);
+}
+const show=(p,id)=>p.locator('#'+id).waitFor({state:'visible'});
+const click=(p,id)=>p.locator('#'+id).click();
+const fill=(p,id,value)=>p.locator('#'+id).fill(value);
+const isText=async(p,id,text)=>until(async()=> (await p.locator('#'+id).textContent())?.trim()===text,id+' '+text);
+async function closeMessage(p,expected){
+    await show(p,'message-dialog');
+    assert.match(await p.locator('#message-dialog-text').innerText(),expected);
+    await click(p,'message-dialog-close-button');
+}
+async function ready(p){
+    await show(p,'welcome-user-input');
+    await p.locator('#loader').waitFor({state:'hidden'});
+}
+const history=async(store,space)=>{
+    const snap=await store.collection(root+'/users/'+space+'/practiceSessions').get();
+    return new Map(snap.docs.map(d=>[d.id,d.data()]));
+};
+
+// 仅演练本次模拟档案的 JSON 往返。目标是同一模拟器下的独立空目录。
+async function verifyRestore(store){
+    assert.equal(store.projectId,'demo-vocab-local');
+    assert.match(process.env.FIRESTORE_EMULATOR_HOST,/^127\.0\.0\.1:\d+$/);
+    const source=store.doc(root+'/users/demo-shared');
+    const dest=store.doc(root+'/users/demo-restore-local');
+    const {Timestamp}=createRequire(new URL('../functions/index.js',import.meta.url))('firebase-admin/firestore');
+    const groups=['profiles','practiceSessions','settings'];
+    const read=async ref=>{
+        const entries=[];
+        for (const name of groups) {
+            const snapshot=await ref.collection(name).get();
+            for(const doc of snapshot.docs)entries.push({path:name+'/'+doc.id,fields:doc.data()});
+        }
+        return entries;
+    };
+    assert.deepEqual(await read(dest),[]);
+    const original=await read(source);
+    for(const name of groups)assert.ok(original.some(row=>row.path.startsWith(name+'/')),name);
+    const copy=JSON.stringify(original);
+    const rows=JSON.parse(copy,(_,value)=>{
+        if(value && typeof value==='object' && Object.keys(value).length===2 &&
+            Number.isInteger(value._seconds) && Number.isInteger(value._nanoseconds)){
+            const t=new Timestamp(value._seconds,value._nanoseconds);
+            assert.equal(timeMs(value),t.toMillis());
+            return t;
+        }
+        return value;
+    });
+    assert.deepEqual(rows,original);
+    const batch=store.batch();
+    for (const {path,fields} of rows){
+        const [name,id]=path.split('/');
+        assert.ok(groups.includes(name) && id);
+        batch.create(dest.collection(name).doc(id),fields);
+    }
+    await batch.commit();
+    const restored=await read(dest);
+    assert.deepEqual(restored,original);
+    assert.deepEqual(await read(source),original);
+    console.log('PASS 模拟空间备份恢复到独立目录，逐字段一致 '+groups.map(name=>
+        name+'='+restored.filter(row=>row.path.startsWith(name+'/')).length).join(' '));
+}
+async function answer(p,value){
+    await fill(p,'english-input',value);
+    await click(p,'check-button');
+}
+async function spell(p,word){
+    await click(p,'hub-tab-custom');
+    await fill(p,'word-input',word);
+    await p.locator('#hub-custom-modes-grid [data-mode="spelling"]').click();
+    await click(p,'hub-custom-launch-btn');
+    await show(p,'english-input');
+}
+
+async function sizeHome(p,width,height) {
+    await p.setViewportSize({width,height});
+    await p.evaluate(async()=>{
+        await document.fonts.ready;
+        window.scrollTo(0,0);
+        const frame = () => new Promise(resolve=>requestAnimationFrame(resolve));
+        await frame();
+        const transitions=document.getAnimations().filter(a=>a instanceof CSSTransition);
+        await Promise.allSettled(transitions.map(a=>a.finished));
+        await frame();
+    });
+}
+async function captureHome(p, tag) {
+    if (!process.env.VOCAB_CAPTURE_DIR) return;
+    const initial=p.viewportSize();
+    for(const [width,height] of [[1920,953],[390,844]]){
+        await sizeHome(p,width,height);
+        const metrics=await p.locator('#hub-library-launch-btn').evaluate(button=>{
+            const box=button.getBoundingClientRect();
+            return {top:box.top,bottom:box.bottom,pageWidth:document.documentElement.scrollWidth,
+                seats:[...document.querySelectorAll('#hub-library-modes-grid button')].map(b=>b.offsetTop)};
+        });
+        console.log('Home '+tag+' '+width,JSON.stringify(metrics));
+        await p.screenshot({path:process.env.VOCAB_CAPTURE_DIR+'/'+tag+'-'+width+'.png',animations:'disabled'});
+    }
+    await p.setViewportSize(initial);
+}
+
+async function checkHome(p) {
+    const initial=p.viewportSize();
+    for(const [width,height] of [[1920,953],[1366,768],[768,1024],[600,900],[390,844],[360,800],[320,568]]){
+        await sizeHome(p,width,height);
+        const measurements = await p.evaluate(()=>{
+            const rect=id=>document.getElementById(id).getBoundingClientRect();
+            const nav=document.getElementById('hub-segmented-nav');
+            const rows=new Map();
+            for(const card of document.querySelectorAll('#hub-library-modes-grid button')){
+                const top=card.offsetTop;
+                rows.set(top,(rows.get(top)||0)+1);
+            }
+            return {width:document.documentElement.scrollWidth,tabOverflow:nav.scrollWidth-nav.clientWidth,
+                rows:[...rows.values()],button:Math.ceil(rect('hub-library-launch-btn').bottom+scrollY),
+                quick:Math.ceil(rect('review-quick-start').bottom+scrollY)};
+        });
+        assert.ok(measurements.width<=width && measurements.tabOverflow<=1, JSON.stringify({width,measurements}));
+        assert.deepEqual(measurements.rows,width<=600 ? [2,2,2] : [3,3]);
+        assert.ok(measurements.quick<=height);
+        console.log('Viewport',width,height,JSON.stringify(measurements));
+        if (process.env.VOCAB_CAPTURE_DIR && width===320)await p.screenshot({path:process.env.VOCAB_CAPTURE_DIR+'/after-320.png',animations:'disabled'});
+        assert.ok(measurements.button<=height,JSON.stringify({height,measurements}));
+    }
+    await p.setViewportSize({width:390,height:844});
+    for(const segment of ['custom','wrong','typing','library']) {
+        await click(p,'hub-tab-'+segment);
+        const layout=await p.locator('#hub-panel-'+segment).evaluate(panel=>({
+            full:document.documentElement.scrollWidth,overflow:panel.scrollWidth-panel.clientWidth
+        }));
+        assert.ok(layout.full<=390 && layout.overflow<=1,segment+JSON.stringify(layout));
+    }
+    await click(p,'settings-gear-button');
+    await p.locator('#dark-mode-toggle').check();
+    await click(p,'settings-close-button');
+    assert.equal(await p.locator('html').getAttribute('data-theme'),'dark');
+    await click(p,'review-expand');
+    await show(p,'start-review-main-btn');
+    assert.equal(await p.locator('#review-expand').getAttribute('aria-expanded'),'true');
+    assert.ok(await p.locator('#review-details').evaluate(el=>el.scrollWidth<=el.clientWidth));
+    if(process.env.VOCAB_CAPTURE_DIR)await p.locator('#review-card').screenshot({path:process.env.VOCAB_CAPTURE_DIR+'/review-dark.png',animations:'disabled'});
+    await click(p,'review-expand');
+    await click(p,'settings-gear-button');
+    await p.locator('#dark-mode-toggle').uncheck();
+    await click(p,'settings-close-button');
+    await click(p,'review-quick-start');
+    await isText(p,'progress','第 1 / 15 题');
+    await click(p,'back-to-menu-button');
+    await closeMessage(p,/未答题/);
+    await p.setViewportSize(initial);
+    console.log('PASS 七种视口核对题型布局、导航、复习快捷入口和首屏按钮，切换深色模式，窄屏切换四个分区并直接开始拼写');
+}
+
+async function checkLibrary(p,store,code) {
+    const base=store.doc(root+'/public/data');
+    const add=store.batch();
+    const seed=[
+        ['wordLibraries/food',{name:'生活英语'}],['wordLibraries/other',{name:'第二词库'}],
+        ['wordSubsets/animals',{libraryId:'food',name:'单元 2'}],
+        ['wordSubsets/fruit',{libraryId:'food',name:'单元 10'}],
+        ['wordSubsets/unrelated',{libraryId:'other',name:'未展开'}],
+        ...['zebra','ant','dog'].map(english=>['libraryWords/'+english,{libraryId:'food',subsetId:'animals',english,chinese:'释义'+english}]),
+        ['libraryWords/apple',{libraryId:'food',subsetId:'fruit',english:'apple',chinese:'苹果'}],
+        ['libraryWords/other',{libraryId:'other',subsetId:'unrelated',english:'other',chinese:'其他'}]
+    ];
+    for(const [path,row] of seed)add.create(base.collection(path.split('/')[0]).doc(path.split('/')[1]),row);
+    await add.commit();
+    const before=await history(store,code);
+    await click(p,'restart-button');
+    await click(p,'hub-tab-library');
+    await p.setViewportSize({width:390,height:844});
+    const tree=p.locator('#library-selection-tree');
+    const lib=tree.locator('.library-node').filter({hasText:'生活英语'});
+    const units=lib.locator('.subset-node');
+    const pick=async()=>{
+        await lib.locator('.library-header').click();
+        await units.first().waitFor();
+    };
+    await click(p,'hub-library-launch-btn');
+    await lib.waitFor();
+    assert.equal(await tree.locator('.subset-node').count(),0);
+    await pick();
+    assert.deepEqual(await lib.locator('.subset-name').allTextContents(),['单元 2','单元 10']);
+    await lib.locator('.picker-counts').click();
+    await lib.locator('.lib-count').filter({hasText:'4 词'}).waitFor();
+    assert.equal(await tree.locator('.word-checkbox').count(),0);
+    const first=units.first();
+    await first.locator('.subset-count-input').fill('2');
+    await first.locator('.subset-first-btn').click();
+    await isText(p,'selected-word-count','2');
+    await first.locator('.subset-disclosure').click();
+    const checked=()=>tree.locator('.word-checkbox:checked').evaluateAll(boxes=>boxes.map(cb=>cb.dataset.english));
+    assert.deepEqual(await checked(),['ant','dog']);
+    await units.last().locator('.subset-checkbox').check();
+    await isText(p,'selected-word-count','3');
+    assert.deepEqual(await checked(),['ant','dog','apple']);
+    assert.equal(await tree.locator('.subset-node').count(),2);
+    assert.ok(await tree.evaluate(el=>el.scrollWidth<=el.clientWidth));
+    if(process.env.VOCAB_CAPTURE_DIR)await p.screenshot({path:process.env.VOCAB_CAPTURE_DIR+'/picker-390.png',animations:'disabled'});
+    await click(p,'confirm-library-selection-button');
+    await p.locator('#selected-library-display').filter({hasText:'生活英语'}).waitFor();
+    await click(p,'select-library-for-practice-button');
+    await pick();
+    await first.locator('.subset-checkbox').check();
+    await isText(p,'selected-word-count','3');
+    await click(p,'modal-close-button');
+    await p.reload();
+    await isText(p,'current-user-display','复习测试');
+    await p.locator('#loader').waitFor({state:'hidden'});
+    await p.locator('#hub-library-launch-text').filter({hasText:'3 词'}).waitFor();
+    await click(p,'review-expand');
+    await p.locator('#review-details [data-scope="library"]').click();
+    await p.locator('#review-details .review-goal-title').filter({hasText:'暂无练习记录'}).waitFor();
+    await p.locator('#review-details [data-scope="all"]').click();
+    await click(p,'review-expand');
+    assert.deepEqual(await history(store,code),before);
+    console.log('PASS 模拟词库逐层展开、计数、快选、跨单元、取消、刷新恢复和已选词筛选');
+    await p.locator('#hub-library-modes-grid [data-mode="typing-words"]').click();
+    await p.locator('#hub-library-repetition-box [data-count="5"]').click();
+    await click(p,'select-library-for-practice-button');
+    await pick();
+    await first.locator('.subset-count-input').fill('1');
+    await first.locator('.subset-last-btn').click();
+    await isText(p,'selected-word-count','1');
+    await click(p,'confirm-and-start');
+    for(let i=1;i<=5;i++){
+        await isText(p,'progress','第 1 / 1 词 · 第 '+i+'/5 遍 (总计 '+i+'/5 题)');
+        await answer(p,'zebra');
+        await click(p,'next-button');
+    }
+    await show(p,'score-display');
+    await until(async()=>[...await history(store,code)].some(([id,row])=>!before.has(id)&&row.mode==='typing-words'),'五遍跟打保存');
+    const after=await history(store,code);
+    for(const [id,row] of before)assert.deepEqual(after.get(id),row);
+    const added=[...after].filter(([id])=>!before.has(id)).map(([,row])=>row);
+    assert.equal(added.length,1);
+    assert.deepEqual(added[0].sessionWords.map(w=>[w.english,w.wasCorrect]),Array(5).fill(['zebra',true]));
+    assert.deepEqual([added[0].profileId,added[0].score,added[0].totalWords],['gap',5,5]);
+    await click(p,'restart-button');
+    await p.locator('#hub-library-launch-text').filter({hasText:'1 词'}).waitFor();
+    await click(p,'analysis-quick-btn');
+    await p.locator('#analysis-content').filter({hasText:'待听写或拼写后评估掌握度'}).waitFor();
+    await click(p,'analysis-close-button');
+    for(const [path,row] of seed)assert.deepEqual((await store.doc(base.path+'/'+path).get()).data(),row);
+    console.log('PASS 选好后直接跟打五遍，保存一场五次正确，分析提示待自测，已选词恢复为一个，历史及词库逐项一致');
+}
+
+export async function exerciseBrowser({open,store,auth}){
+    const a=await open({width:1440,height:900});
+    await ready(a);
+    await fill(a,'welcome-user-input','小明');
+    await click(a,'welcome-user-btn');
+    await closeMessage(a,/欢迎/);
+    await isText(a,'current-user-display','小明');
+    const accounts=await auth.listUsers();
+    assert.equal(accounts.users.length,1);
+    const uid=accounts.users[0].uid;
+    await click(a,'settings-gear-button');
+    await a.locator('#auto-speak-checkbox').uncheck();
+    await click(a,'settings-close-button');
+    console.log('PASS 桌面匿名登录和创建个人档案');
+    await spell(a,'cat#猫');
+    await isText(a,'chinese-prompt','猫');
+    await answer(a,'dog');
+    await fill(a,'english-input','cat');
+    await click(a,'next-button');
+    await show(a,'score-display');
+    const original=await history(store,uid);
+    assert.equal(original.size,1);
+    const record=[...original.values()][0];
+    assert.equal(record.score,0);
+    assert.equal(record.totalWords,1);
+    assert.equal(record.sessionWords[0].wasCorrect,false);
+    await click(a,'restart-button');
+    await click(a,'analysis-quick-btn');
+    await show(a,'trend-chart-canvas');
+    await click(a,'analysis-close-button');
+    console.log('PASS 拼写、跟拼、结算、分析图表和逐词记录');
+
+    await click(a,'settings-gear-button');
+    await fill(a,'sync-code-input','demo-shared');
+    await click(a,'set-sync-button');
+    await click(a,'create-space');
+    await closeMessage(a,/同步已连接/);
+    await isText(a,'settings-sync-status','已同步');
+    const code='demo-shared';
+    assert.deepEqual(await history(store,code),original);
+    await click(a,'invite-device');
+    const invite=await a.locator('#message-dialog-text strong').innerText();
+    assert.ok(invite);
+    await closeMessage(a,/配对码/);
+    await click(a,'settings-close-button');
+    const b=await open({width:390,height:844});
+    await ready(b);
+    await fill(b,'welcome-sync-input',code);
+    await click(b,'welcome-sync-btn');
+    await show(b,'pair-code');
+    assert.equal(await b.locator('#current-user-display').isVisible(),false);
+    await fill(b,'pair-code',invite);
+    await click(b,'pair-confirm');
+    await closeMessage(b,/同步已连接/);
+    await isText(b,'current-user-display','小明');
+    await isText(b,'sync-status-text','已同步');
+    assert.equal((await auth.listUsers()).users.length,2);
+    console.log('PASS 独立窄屏设备首次加入需配对，初次同步不改写源数据');
+
+    await click(a,'hub-tab-wrong');
+    await click(b,'hub-tab-wrong');
+    await isText(b,'wrong-words-count-display','1');
+    await click(b,'clear-wrong-words-button');
+    await click(b,'confirm-wrong-archive');
+    await closeMessage(b,/错题已归档/);
+    await isText(a,'wrong-words-count-display','0');
+    await click(a,'restore-wrong-words-button');
+    await click(a,'confirm-wrong-archive');
+    await closeMessage(a,/错题已恢复/);
+    await isText(b,'wrong-words-count-display','1');
+    assert.deepEqual(await history(store,code),original);
+    assert.deepEqual(await history(store,uid),original);
+    console.log('PASS 跨设备归档和恢复双向同步，旧记录逐字段一致');
+
+    // 按旧网页的实际存储格式构造历史档案，不给旧记录补 profileId。
+    const base=root+'/users/'+code;
+    const legacy=store.collection(base+'/practiceSessions');
+    const end=new Date(Date.now()-35*86400000);
+    const common={profileName:'小雨',userId:uid,startTime:new Date(+end-31000),endTime:end,totalDurationSeconds:31};
+    const summary={...common,sessionWords:[],score:3,totalWords:4,accuracy:0.75,practiceMode:'看词打字练习'};
+    const card={...common,practiceMode:'单词卡复习',startTime:null,totalDurationSeconds:1797768000,
+        sessionWords:[{english:'bird',chinese:'鸟',wasCorrect:false}],score:1,totalWords:1,accuracy:1};
+    await store.doc(base+'/profiles/old').create({name:'小雨'});
+    await legacy.doc('old-total').create(summary);
+    await legacy.doc('old-card').create(card);
+    const snapshot=await history(store,code);
+    await click(b,'settings-gear-button');
+    const profile=b.locator('#settings-user-list .user-list-item[data-id="old"]');
+    await profile.locator('.user-name').click();
+    await closeMessage(b,/已切换/);
+    await profile.locator('.rename-user-btn').click();
+    await fill(b,'rename-user-input','小雨同学');
+    await click(b,'confirm-rename-user');
+    await closeMessage(b,/重命名/);
+    await click(b,'settings-close-button');
+    await isText(b,'wrong-words-count-display','0');
+    await click(b,'analysis-quick-btn');
+    await show(b,'analysis-content');
+    const overview=b.locator('#analysis-content .overview-val');
+    assert.deepEqual((await overview.allTextContents()).slice(0,3),['1','4','75%']);
+    assert.match(await b.locator('#analysis-content').innerText(),/缺少逐词明细/);
+    await click(b,'analysis-close-button');
+    await b.reload();
+    await isText(b,'current-user-display','小雨同学');
+    await isText(a,'current-user-display','小明');
+    assert.deepEqual(await history(store,code),snapshot);
+    console.log('PASS 旧版打字汇总、冲突卡片、改名与刷新恢复，另一台设备仍选中原档案');
+
+    await click(a,'settings-gear-button');
+    const archive=a.locator('#settings-user-list [data-id="old"] .archive-user-btn');
+    await archive.click();
+    await click(a,'confirm-profile-archive');
+    await isText(b,'current-user-display','小明');
+    await archive.filter({hasText:'恢复'}).click();
+    await click(a,'confirm-profile-archive');
+    await archive.filter({hasText:'归档'}).waitFor();
+    await click(a,'settings-close-button');
+    await click(b,'settings-gear-button');
+    await click(b,'clear-sync-button');
+    await click(b,'confirm-clear-sync');
+    await ready(b);
+    assert.deepEqual(await history(store,code),snapshot);
+    assert.deepEqual(await history(store,uid),original);
+    console.log('PASS 整份档案归档、恢复和解除同步均保留所有历史场次');
+
+    await click(a,'hub-tab-custom');
+    await fill(a,'word-input','apple 苹果');
+    await a.locator('#file-upload').setInputFiles({name:'book.xls',mimeType:'application/octet-stream',buffer:Buffer.from('dummy')});
+    await closeMessage(a,/Excel.*CSV/);
+    assert.equal(await a.locator('#word-input').inputValue(),'apple 苹果');
+    await fill(a,'word-input','cat 猫\n#缺英文');
+    await click(a,'hub-custom-launch-btn');
+    await closeMessage(a,/第 2 行/);
+    assert.deepEqual(await history(store,code),snapshot);
+    assert.equal(await a.locator('#word-input').inputValue(),'cat 猫\n#缺英文');
+    await a.locator('#file-upload').setInputFiles({name:'broken.xlsx',mimeType:'application/octet-stream',buffer:Buffer.from('dummy')});
+    await click(a,'upload-confirm-button');
+    await closeMessage(a,/Excel.*CSV/);
+    assert.equal(await a.locator('#word-input').inputValue(),'cat 猫\n#缺英文');
+    await fill(a,'word-input','');
+    await a.locator('#file-upload').setInputFiles({name:'copy.tsv',mimeType:'text/tab-separated-values',
+        buffer:Buffer.from('英文\t中文\nice cream\t冰淇淋\napple\t苹果')});
+    await click(a,'upload-confirm-button');
+    await click(a,'hub-custom-launch-btn');
+    await isText(a,'progress','第 1 / 2 题');
+    await click(a,'back-to-menu-button');
+    await closeMessage(a,/未答题/);
+    await click(a,'hub-tab-library');
+    await click(a,'open-quick-import-button');
+    await a.locator('#qi-file-input').setInputFiles({name:'words.csv',mimeType:'text/csv',
+        buffer:Buffer.from('English,Chinese\r\n"hello, world","你好，世界"\r\nice cream,冰淇淋')});
+    await isText(a,'qi-preview-count','2');
+    assert.deepEqual(await a.locator('#qi-preview-list li').allTextContents(),['hello, world — 你好，世界','ice cream — 冰淇淋']);
+    await click(a,'qi-close-button');
+    assert.deepEqual(await history(store,code),snapshot);
+    console.log('PASS 无效文件保留输入、错误行反馈、本地 TSV 练习、CSV 快速导入预览、空答退出');
+
+    await click(a,'review-expand');
+    await a.locator('#review-card [data-mode="flashcard"]').click();
+    await click(a,'start-review-main-btn');
+    await show(a,'flashcard-content');
+    await click(a,'flashcard-next-button');
+    await show(a,'flashcard-finish-menu-button');
+    await until(async()=>[...await history(store,code)].some(([id,row])=>!snapshot.has(id) && row.mode==='flashcard'),'复习卡片写入');
+    const cards=[...await history(store,code)].filter(([id])=>!snapshot.has(id)).map(([,r])=>r);
+    assert.equal(cards.length,1);
+    assert.equal(cards[0].score,cards[0].sessionWords.filter(w=>w.wasCorrect===true).length);
+    assert.equal(cards[0].countsForAccuracy,false);
+    assert.ok(cards[0].startTime && cards[0].totalDurationSeconds>=0 && cards[0].totalDurationSeconds<60);
+    await click(a,'flashcard-finish-menu-button');
+    await click(a,'analysis-quick-btn');
+    await show(a,'analysis-content');
+    assert.deepEqual((await a.locator('#analysis-content .overview-val').allTextContents()).slice(0,3),['1','1','0%']);
+    await click(a,'analysis-close-button');
+    console.log('PASS 复习卡片完成数、时间、分析正确率与答题记录分离');
+
+    const words=Array.from({length:30},(_,i)=>{
+        const english=(i<20?'easy':'hard')+i;
+        return {english,chinese:'含义'+english,wasCorrect:i<20,timeTakenSeconds:1};
+    });
+    const batch=store.batch();
+    batch.create(store.doc(base+'/profiles/gap'),{name:'复习测试'});
+    for (const day of [20,18]){
+        const last = new Date(Date.now()-day*86400000);
+        batch.create(legacy.doc('gap'+day),{userId:uid,profileName:'复习测试',practiceMode:'单词拼写',score:20,totalWords:30,
+            startTime:new Date(+last-30000),endTime:last,totalDurationSeconds:30,accuracy:20/30,sessionWords:words});
+    }
+    await batch.commit();
+    const beforePractice=await history(store,code);
+    await click(a,'settings-gear-button');
+    await a.locator('#settings-user-list .user-list-item[data-id="gap"] .user-name').click();
+    await closeMessage(a,/已切换/);
+    await click(a,'settings-close-button');
+    await show(a,'review-quick-start');
+    await captureHome(a,'after');
+    await checkHome(a);
+    assert.deepEqual(await history(store,code),beforePractice);
+    await click(a,'review-expand');
+    await show(a,'toggle-review-quota-btn');
+    await a.locator('#review-card [data-mode="spelling"]').click();
+    await click(a,'toggle-review-quota-btn');
+    assert.match(await a.locator('#start-review-main-btn').innerText(),/30 词/);
+    await click(a,'toggle-review-quota-btn');
+    await click(a,'open-review-list-btn');
+    const selected=await a.locator('#review-modal-list .review-modal-item').filter({hasText:'今日精选'}).locator('.review-modal-word-eng').allTextContents();
+    assert.equal(selected.filter(w=>w.startsWith('easy')).length,10);
+    assert.equal(selected.filter(w=>w.startsWith('hard')).length,5);
+    assert.equal(new Set(selected).size,15);
+    await click(a,'review-modal-start-btn');
+    await show(a,'english-input');
+    const answered=[];
+    for (let i=1;i<=15;i++){
+        await isText(a,'progress','第 '+i+' / 15 题');
+        const english=(await a.locator('#chinese-prompt').innerText()).replace(/^含义/,'');
+        answered.push(english);
+        await answer(a,english);
+        await click(a,'next-button');
+    }
+    await show(a,'score-display');
+    assert.deepEqual(answered.slice().sort(),selected.slice().sort());
+    const after=await history(store,code);
+    for(const [id,data] of beforePractice)assert.deepEqual(after.get(id),data);
+    const newRows=[...after].filter(([id])=>!beforePractice.has(id)).map(([,row])=>row);
+    assert.equal(newRows.length,1);
+    assert.deepEqual(newRows[0].sessionWords.map(w=>w.english),answered);
+    assert.equal(newRows[0].score,15);
+    assert.equal(newRows[0].profileId,'gap');
+    console.log('PASS 断练后 20 熟悉词、10 难词精选 10+5，切换全部后恢复，预览、实答、落库逐词一致');
+    await checkLibrary(a,store,code);
+    await checkP2(a,store,code);
+    await verifyRestore(store);
+    await checkPracticeSafety(open,store);
+    await checkPersonalHistory(open,store,auth);
+    await checkReleaseP0(open,store,auth);
+    await checkReleaseP1(open,store,auth);
+    await checkReleaseP2(open,store,auth);
+    await checkWorksheets(open,store,auth);
+}
+
+async function officeFixtures() {
+    const Zip=createRequire(new URL('../functions/index.js',import.meta.url))('jszip');
+    const xml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+    const ns='http://schemas.openxmlformats.org/';
+    const zip=(main,format)=>{
+        const z=new Zip();
+        z.file('[Content_Types].xml',xml+'<Types xmlns="'+ns+'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/'+main+'" ContentType="application/vnd.openxmlformats-officedocument.'+format+'.main+xml"/></Types>');
+        z.file('_rels/.rels',xml+'<Relationships xmlns="'+ns+'package/2006/relationships"><Relationship Id="rId1" Type="'+ns+'officeDocument/2006/relationships/officeDocument" Target="'+main+'"/></Relationships>');
+        return z;
+    };
+    const compress=z=>z.generateAsync({type:'nodebuffer',compression:'DEFLATE'});
+    const book=zip('xl/workbook.xml','spreadsheetml.sheet');
+    const sheetNs=ns+'spreadsheetml/2006/main';
+    book.file('xl/workbook.xml',xml+'<workbook xmlns="'+sheetNs+'" xmlns:r="'+ns+'officeDocument/2006/relationships"><sheets><sheet name="交通" sheetId="1" r:id="rId1"/><sheet name="水果" sheetId="2" r:id="rId2"/></sheets></workbook>');
+    book.file('xl/_rels/workbook.xml.rels',xml+'<Relationships xmlns="'+ns+'package/2006/relationships">'+
+        ['worksheets/sheet1.xml','/xl/worksheets/sheet2.xml','sharedStrings.xml'].map((target,i)=>'<Relationship Id="rId'+(i+1)+'" Type="'+ns+'officeDocument/2006/relationships/'+(i===2?'sharedStrings':'worksheet')+'" Target="'+target+'"/>').join('')+'</Relationships>');
+    book.file('xl/sharedStrings.xml',xml+'<sst xmlns="'+sheetNs+'"><si><r><t>take </t></r><r><t>off</t></r></si><si><t>起飞</t></si></sst>');
+    const worksheet=body=>xml+'<worksheet xmlns="'+sheetNs+'"><sheetData>'+body+'</sheetData></worksheet>';
+    const row=(n,a,b)=>'<row r="'+n+'"><c r="A'+n+'" t="inlineStr"><is><t>'+a+'</t></is></c><c r="B'+n+'" t="inlineStr"><is><t>'+b+'</t></is></c></row>';
+    book.file('xl/worksheets/sheet1.xml',worksheet(row(1,'英文','中文')+'<row r="2"><c r="A2" t="s"><v>0</v></c><c r="B2" t="s"><v>1</v></c></row>'));
+    book.file('xl/worksheets/sheet2.xml',worksheet(row(1,'english','chinese')+row(2,'pear','梨')+row(3,'apple','苹果')+row(4,'peach','桃')));
+    const excel=await compress(book);
+    book.file('xl/worksheets/sheet2.xml',worksheet('<row r="1"><c r="A1"><f>SUM(B1:B4)</f></c></row>'));
+    const formula=await compress(book);
+    const doc=zip('word/document.xml','wordprocessingml.document');
+    const para=t=>'<w:p><w:r><w:t>'+t+'</w:t></w:r></w:p>';
+    doc.file('word/document.xml',xml+'<w:document xmlns:w="'+ns+'wordprocessingml/2006/main"><w:body>'+para('Unit 1')+
+        '<w:p><w:r><w:t>blue sky</w:t><w:tab/><w:t>蓝天</w:t></w:r></w:p><w:tbl><w:tr><w:tc>'+para('sun')+'</w:tc><w:tc>'+para('太阳')+'</w:tc></w:tr></w:tbl></w:body></w:document>');
+    return {excel,formula,word:await compress(doc)};
+}
+
+async function checkP2(p,store,code){
+    const before=await history(store,code);
+    const {word,excel,formula}=await officeFixtures();
+    const base=store.doc(root+'/public/data');
+    const collection=name=>base.collection(name);
+    const rows=async (name,field,id)=>(await collection(name).where(field,'==',id).get()).docs;
+    const target=async name=>{
+        const matches=await rows('wordLibraries','name',name);
+        assert.equal(matches.length,1);
+        const units=await rows('wordSubsets','libraryId',matches[0].id);
+        const data=await rows('libraryWords','libraryId',matches[0].id);
+        return {lib:matches[0],units,data,byName:Object.fromEntries(units.map(u=>[u.data().name,
+            data.filter(w=>w.data().subsetId===u.id).map(w=>w.data().english+'#'+w.data().chinese).sort()]))};
+    };
+    const snapshot=async tag=>{
+        const modal=p.locator('#'+(tag.startsWith('analysis')?'analysis-modal':'quick-import-modal')+' .modal-content');
+        const layout=await modal.evaluate(el=>[el,...el.querySelectorAll('#analysis-body,.qi-body,#qi-preview,#qi-save-bar,.analysis-section')].filter(n=>n.clientWidth).map(n=>[n.id || n.className,n.scrollWidth-n.clientWidth]));
+        assert.ok(layout.every(([,extra])=>extra<=1),tag+JSON.stringify(layout));
+        if(process.env.VOCAB_CAPTURE_DIR)await p.screenshot({path:process.env.VOCAB_CAPTURE_DIR+'/p2-'+tag+'.png',animations:'disabled'});
+    };
+    const file=async(name,buffer,mimeType='application/octet-stream')=>p.locator('#qi-file-input').setInputFiles({name,mimeType,buffer});
+    const status=async text=>p.locator('#qi-status').filter({hasText:text}).waitFor();
+    const preview=async text=>{
+        await fill(p,'qi-draft',text);
+        assert.equal(await p.locator('#qi-save-button').isVisible(),false);
+        await click(p,'qi-preview-button');
+    };
+    const api=[];
+    p.on('request',r=>{if(r.url().endsWith('/api'))api.push(r.postDataJSON());});
+    await p.setViewportSize({width:390,height:844});
+    await click(p,'hub-tab-library');
+    await click(p,'open-quick-import-button');
+    await file('课文.docx',word);
+    await isText(p,'qi-preview-count','2');
+    assert.deepEqual(await p.locator('#qi-preview-list li').allTextContents(),['blue sky — 蓝天','sun — 太阳']);
+    await file('有公式.xlsx',formula);
+    await status('含公式');
+    assert.match(await p.locator('#qi-draft').inputValue(),/blue sky/);
+    assert.equal(await p.locator('#qi-save-button').isVisible(),false);
+    await file('课本.xlsx',excel);
+    await isText(p,'qi-preview-count','4');
+    await click(p,'qi-ai-analyze');
+    await show(p,'qi-ai-confirm');
+    assert.deepEqual(await p.locator('#qi-ai-text summary').allTextContents(),['交通 · 1 词','水果 · 3 词']);
+    assert.equal(api.filter(r=>['translate','analyzeStructure','extractText','importVocabulary'].includes(r.action)).length,0);
+    await p.locator('#qi-ai-text summary').last().click();
+    await p.locator('#qi-ai-confirm').scrollIntoViewIfNeeded();
+    await snapshot('groups');
+    await click(p,'qi-back');
+    await show(p,'qi-save-button');
+    await click(p,'qi-ai-analyze');
+    await click(p,'qi-ai-confirm');
+    await closeMessage(p,/已创建 2 个单元。新增 4 个词/);
+    const stored=await target('课本');
+    assert.equal(stored.data.length,4);
+    assert.deepEqual(stored.byName,{'交通':['take off#起飞'],'水果':['apple#苹果','peach#桃','pear#梨']});
+    console.log('PASS 本机解压 DOCX 正文和表格、拒绝公式保留草稿、XLSX 两张表逐词确认 1+3 分组，未发起 AI 请求');
+
+    await click(p,'open-quick-import-button');
+    await file('page.png',Buffer.from('local fixture'),'image/png');
+    await status('第 2 行');
+    assert.match(await p.locator('#qi-draft').inputValue(),/未识别/);
+    await preview('pear 梨\nrun\nmissing');
+    await status('缺少可靠释义');
+    assert.deepEqual(await p.locator('#qi-preview-list li').allTextContents(),['pear — 梨','run — 跑步','missing — 释义未获取']);
+    assert.equal(await p.locator('#qi-save-button').isVisible(),false);
+    await preview('pear 梨\nrun\npen 笔\nbook 书');
+    await click(p,'qi-ai-analyze');
+    await show(p,'qi-ai-confirm');
+    assert.deepEqual(await p.locator('#qi-ai-text li').allTextContents(),['run — 跑步','pen — 笔','pear — 梨','book — 书']);
+    await fill(p,'qi-proposed-name','课堂练习');
+    await click(p,'qi-ai-confirm');
+    await closeMessage(p,/新增 4 个词/);
+    assert.deepEqual((await target('课堂练习')).byName,{'动作':['run#跑步'],'物品':['book#书','pear#梨','pen#笔']});
+    assert.deepEqual(api.filter(r=>r.action==='translate').map(r=>r.data.words),[['run','missing'],['run']]);
+    console.log('PASS 模拟图片识别、逐行修复、翻译漏词阻止写入、按不连续编号还原分组，确认后逐词落库');
+
+    await click(p,'open-quick-import-button');
+    await p.locator('#qi-library-select').selectOption({label:'课本'});
+    await p.locator('#qi-subset-select').selectOption({label:'水果'});
+    await preview('Apple 旧义冲突\ngrape 葡萄\nGRAPE 葡萄');
+    await status('已合并 1 条');
+    await click(p,'qi-save-button');
+    await closeMessage(p,/新增 1 个词，保留已有 1 个词.*保留原义.*Apple/);
+    const appended=await target('课本');
+    assert.equal(appended.data.length,5);
+    for(const original of [stored.lib,...stored.units,...stored.data])assert.deepEqual((await original.ref.get()).data(),original.data());
+    assert.deepEqual(appended.byName,{'交通':['take off#起飞'],'水果':['apple#苹果','grape#葡萄','peach#桃','pear#梨']});
+    assert.equal(api.filter(r=>r.action==='importVocabulary').length,3);
+    assert.deepEqual(await history(store,code),before);
+    console.log('PASS 重新打开后追加、重复词和冲突释义保留，原词库和学习记录逐字段一致');
+
+    await click(p,'analysis-quick-btn');
+    await show(p,'analysis-start');
+    await snapshot('analysis');
+    await click(p,'analysis-close-button');
+    await p.setViewportSize({width:320,height:568});
+    await click(p,'settings-gear-button');
+    await p.locator('#dark-mode-toggle').check();
+    await click(p,'settings-close-button');
+    await click(p,'open-quick-import-button');
+    await preview('pear 梨\nrun 跑步');
+    await p.locator('#qi-save-button').scrollIntoViewIfNeeded();
+    await snapshot('draft-dark');
+    await click(p,'qi-close-button');
+    await click(p,'analysis-quick-btn');
+    await p.locator('#analysis-start').scrollIntoViewIfNeeded();
+    await snapshot('analysis-dark');
+    assert.ok(await p.locator('#analysis-body').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    assert.equal(await p.locator('html').getAttribute('data-theme'),'dark');
+    console.log('PASS 390 像素浅色和 320 像素深色导入与分析弹窗、图表及按钮无横向溢出');
+    const suggested=await p.locator('.analysis-words').innerText();
+    const expected=suggested.split(' · ');
+    assert.ok(expected.length>0 && expected.length<=10);
+    await click(p,'analysis-start');
+    await isText(p,'progress','第 1 / '+expected.length+' 题');
+    const first=(await p.locator('#chinese-prompt').innerText()).replace(/^(含义|释义)/,'');
+    assert.ok(expected.includes(first),first+' 属于预览');
+    await click(p,'back-to-menu-button');
+    await closeMessage(p,/未答题/);
+    assert.deepEqual(await history(store,code),before);
+    console.log('PASS 窄屏学习分析推荐词进入拼写，首题来自预览，未答题退出不新增记录');
+}
+
+// 额外两个隔离会话，验证旧结算页、保存等待、拒绝后刷新及回执丢失。
+async function checkPracticeSafety(open,store) {
+    const code='safe-practice';
+    const a=await open({width:1366,height:768});
+    await ready(a);
+    await fill(a,'welcome-user-input','学员甲');await click(a,'welcome-user-btn');
+    await closeMessage(a,/欢迎/);
+    await click(a,'settings-gear-button');
+    await a.locator('#auto-speak-checkbox').uncheck();
+    await fill(a,'sync-code-input',code);await click(a,'set-sync-button');await click(a,'create-space');
+    await closeMessage(a,/同步已连接/);
+    await click(a,'invite-device');
+    const invite=await a.locator('#message-dialog-text strong').innerText();
+    await closeMessage(a,/配对码/);await click(a,'settings-close-button');
+    const b=await open({width:390,height:844});
+    await ready(b);await fill(b,'welcome-sync-input',code);await click(b,'welcome-sync-btn');
+    await fill(b,'pair-code',invite);await click(b,'pair-confirm');await closeMessage(b,/同步已连接/);
+    const profiles=store.collection(root+'/users/'+code+'/profiles');
+    const original=(await profiles.get()).docs[0].id;
+    await profiles.doc('second').create({name:'学员乙',legacyNames:[]});
+    const begin=async words=>{
+        await click(a,'hub-tab-custom');await fill(a,'word-input',words);
+        const mode=a.locator('#hub-custom-modes-grid [data-mode="spelling"]');
+        if(await mode.getAttribute('aria-pressed')!=='true')await mode.click();
+        await click(a,'hub-custom-launch-btn');await show(a,'english-input');
+    };
+    await begin('fish#鱼');await answer(a,'mouse');
+    await fill(a,'english-input','fish');await click(a,'next-button');
+    await show(a,'retest-session-wrong-btn');
+    const first=await history(store,code);
+    assert.deepEqual([...first.values()].map(s=>[s.profileId,s.score]),[[original,0]]);
+    await click(b,'settings-gear-button');
+    await b.locator('#settings-user-list [data-id="'+original+'"] .archive-user-btn').click();
+    await click(b,'confirm-profile-archive');
+    await isText(a,'current-user-display','学员乙');
+    await show(a,'completion-owner-note');
+    assert.equal(await a.locator('#retest-session-wrong-btn').count(),0);
+    assert.deepEqual(await history(store,code),first);
+    console.log('PASS 两设备归档后原题重测立即失效，原档案逐字段未变');
+    await click(a,'restart-button');
+    await begin('cat#猫\ndog#狗');
+    const word=async()=>({'猫':'cat','狗':'dog'})[(await a.locator('#chinese-prompt').innerText()).trim()];
+    const firstAnswer=await word();
+    await answer(a,firstAnswer);await click(a,'next-button');await isText(a,'progress','第 2 / 2 题');
+    assert.notEqual(await word(),firstAnswer);
+    await a.evaluate(()=>window.holdPractice=true);
+    await click(a,'back-to-menu-button');
+    await a.waitForFunction(()=>typeof window.resumePractice==='function');
+    assert.equal(await a.locator('#quiz-section').evaluate(el=>el.inert),true);
+    await a.keyboard.type('dog');await a.keyboard.press('Enter');
+    await a.evaluate(()=>window.resumePractice());
+    await show(a,'score-display');
+    assert.match(await a.locator('#score-display').innerText(),/共 1 道/);
+    const after=await history(store,code);
+    const added=[...after].filter(([id])=>!first.has(id)).map(([,s])=>s);
+    assert.deepEqual(added.map(s=>[s.profileId,s.totalWords,s.sessionWords.map(w=>w.english)]),[['second',1,[firstAnswer]]]);
+    await click(a,'restart-button');
+    console.log('PASS 真实点击提前返回，等待写入时键盘无法追加答案，结算与实际明细一致');
+
+    const failOnce=async effect=>{
+        await begin('tea#茶');await answer(a,'tea');
+        await a.evaluate(which=>window.failPractice=which,effect);
+        await click(a,'next-button');
+        await closeMessage(a,/本机保留/);await show(a,'retry-practice');
+        return a.evaluate(()=>window.observedId);
+    };
+    const failedId=await failOnce('before');
+    assert.deepEqual(await history(store,code),after);
+    await a.reload();await isText(a,'current-user-display','学员乙');
+    await show(a,'retry-practice');await click(a,'retry-practice');
+    await a.locator('#pending-practice').waitFor({state:'hidden'});
+    const restored=await history(store,code);
+    assert.deepEqual([...restored].filter(([id])=>!after.has(id)).map(([id,s])=>
+        [id,s.profileId,s.sessionWords[0].english,s.score]),[[failedId,'second','tea',1]]);
+    for(const [id,s] of after)assert.deepEqual(restored.get(id),s);
+    console.log('PASS 保存被拒后刷新，从 IndexedDB 恢复待存原件，沿用同一 ID 补存一次');
+    const lostId=await failOnce('after');
+    const stored=await history(store,code);
+    assert.deepEqual([...stored.keys()].filter(id=>!restored.has(id)),[lostId]);
+    await click(a,'retry-practice');await a.locator('#pending-practice').waitFor({state:'hidden'});
+    assert.deepEqual(await history(store,code),stored);
+    await a.reload();await isText(a,'current-user-display','学员乙');
+    const left=await a.evaluate(async()=>{
+        const req=indexedDB.open('vocabulary-pending-practice');
+        const db=await new Promise((resolve,reject)=>{req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});
+        const count=db.transaction('pending').objectStore('pending').count();
+        try{return await new Promise((resolve,reject)=>{count.onsuccess=()=>resolve(count.result);count.onerror=()=>reject(count.error)});}
+        finally{db.close()}
+    });
+    assert.equal(left,0);
+    console.log('PASS 写入成功但回执丢失，重试不新增、不改写，已确认的本机待存副本清零');
+    assert.equal(await b.locator('#invite-device').isVisible(),false);
+    await click(b,'manage-devices');await fill(b,'device-label','书房平板');
+    await click(b,'save-device-label');
+    await b.locator('#authorized-devices').filter({hasText:'书房平板'}).waitFor();
+    await closeMessage(b,/只能管理本机|只有创建者/);
+    await click(b,'settings-close-button');
+    await click(b,'hub-tab-custom');await fill(b,'word-input','owl#猫头鹰');
+    const spelling=b.locator('#hub-custom-modes-grid [data-mode="spelling"]');
+    if(await spelling.getAttribute('aria-pressed')!=='true')await spelling.click();
+    await click(b,'hub-custom-launch-btn');
+    await show(b,'english-input');await answer(b,'owl');
+    await show(b,'next-button');
+    await click(a,'settings-gear-button');await click(a,'manage-devices');
+    await a.locator('#authorized-devices > div').filter({hasText:'书房平板'}).locator('.revoke-device').click();
+    await click(a,'confirm-revoke');
+    await a.locator('#authorized-devices').waitFor();
+    assert.equal(await a.locator('.revoke-device').count(),0);
+    await closeMessage(a,/创建者/);
+    await click(a,'settings-close-button');
+    await closeMessage(b,/未确认的练习仍归原空间/);
+    await ready(b);
+    assert.equal(await b.locator('#pending-practice').isVisible(),false);
+    assert.equal(await b.locator('#quiz-section').isVisible(),false);
+    assert.equal(await b.evaluate(()=>localStorage.getItem('vocabSyncCode')),null);
+    await fill(b,'welcome-sync-input',code);await click(b,'welcome-sync-btn');
+    await show(b,'pair-code');
+    await closeMessage(b,/授权已撤销/);
+    assert.deepEqual(await history(store,code),stored);
+    console.log('PASS 双设备标记、撤销、在线切回本机，旧身份须重新配对，共享历史逐字段不变');
+
+    const uid=(await store.doc(root+'/syncGroups/'+code).get()).data().ownerUid;
+    const privateBase=root+'/privateData/'+uid;
+    await click(a,'hub-tab-library');
+    await a.locator('#library-scope').selectOption('private');
+    await click(a,'open-quick-import-button');
+    assert.match(await a.locator('#quick-import-modal .library-visibility').innerText(),/私有词库/);
+    await fill(a,'qi-draft','## 学校\ntea#茶\nmilk#牛奶\n## 家里\nbook#书');
+    await click(a,'qi-preview-button');await click(a,'qi-ai-analyze');
+    await fill(a,'qi-proposed-name','个人教材');
+    await click(a,'qi-ai-confirm');await closeMessage(a,/已创建 2 个单元。新增 3 个词/);
+    const privateDocs=async kind=>(await store.collection(privateBase+'/'+kind).get()).docs;
+    const [lib]=await privateDocs('wordLibraries');
+    assert.equal(lib.data().name,'个人教材');
+    assert.equal((await store.collection(root+'/public/data/wordLibraries').where('name','==','个人教材').get()).size,0);
+    await click(a,'select-library-for-practice-button');
+    await a.locator('.library-header').click();
+    await a.locator('.subset-node').filter({hasText:'学校'}).locator('.subset-checkbox').check();
+    await isText(a,'selected-word-count','2');await click(a,'confirm-library-selection-button');
+    await click(a,'open-manage-modal-button');
+    const library=a.locator('#libraries-list .library-item').filter({hasText:'个人教材'});
+    const unit=a.locator('#subsets-list .modal-list-item').filter({hasText:'学校'});
+    await library.locator('span').first().click();
+    await unit.locator('span').first().click();
+    await until(async()=> (await a.locator('#subset-words-input').inputValue()).includes('tea#茶'),'已读单元');
+    await fill(a,'subset-words-input','tea#茶叶\nmilk#牛奶');
+    await click(a,'save-subset-words-button');await closeMessage(a,/更新 1 个/);
+    const selected=()=>a.evaluate(uid=>JSON.parse(localStorage.getItem('selectedLibraryWordsCache:'+uid)),uid);
+    assert.deepEqual((await selected()).map(w=>[w.english,w.chinese]),[['milk','牛奶'],['tea','茶叶']]);
+    await click(a,'modal-close-button');await a.reload();
+    await isText(a,'current-user-display','学员乙');
+    assert.equal(await a.locator('#library-scope').inputValue(),'private');
+    await a.locator('#selected-library-display').filter({hasText:'个人教材'}).waitFor();
+    const contents=async()=>new Map((await privateDocs('libraryWords')).map(d=>[d.id,d.data()]));
+    const activeWords=await contents();
+    await click(a,'open-manage-modal-button');
+    await library.locator('.delete-library-button').click();
+    await click(a,'confirm-delete-library');
+    await a.locator('#message-dialog-text').filter({hasText:'归档完成'}).waitFor();
+    await closeMessage(a,/归档完成/);
+    assert.deepEqual(await selected(),[]);
+    assert.ok((await lib.ref.get()).data().archivedAt);
+    await library.locator('.delete-library-button').click();await click(a,'confirm-delete-library');
+    await a.locator('#message-dialog-text').filter({hasText:'恢复完成'}).waitFor();
+    await closeMessage(a,/恢复完成/);
+    assert.equal((await lib.ref.get()).data().archivedAt,null);
+    assert.deepEqual(await contents(),activeWords);
+    assert.deepEqual(await history(store,code),stored);
+    console.log('PASS 私有导入、选词、编辑释义、刷新、归档及恢复，原词条和学习历史逐项一致');
+
+    await click(a,'modal-close-button');
+    await click(a,'settings-gear-button');await click(a,'invite-device');
+    const again=await a.locator('#message-dialog-text strong').innerText();
+    await closeMessage(a,/配对码/);
+    await b.reload();await ready(b);
+    await fill(b,'welcome-sync-input',code);await click(b,'welcome-sync-btn');
+    await fill(b,'pair-code',again);await click(b,'pair-confirm');
+    await closeMessage(b,/同步已连接/);
+    await show(b,'retry-practice');
+    assert.deepEqual(await history(store,code),stored);
+    await click(b,'retry-practice');
+    await b.locator('#pending-practice').waitFor({state:'hidden'});
+    const retried=await history(store,code);
+    for(const [id,data] of stored)assert.deepEqual(retried.get(id),data);
+    const recovered=[...retried].filter(([id])=>!stored.has(id));
+    assert.deepEqual(recovered.map(([,r])=>[r.profileId,r.score,r.sessionWords.map(w=>w.english)]),[['second',1,['owl']]]);
+    assert.equal(retried.size,stored.size+recovered.length);
+    console.log('PASS 答题中途撤销后原答题留在本机，刷新重新配对后仅补存原空间原档案一次');
+}
+
+async function checkPersonalHistory(open,store,auth){
+    const known=new Set((await auth.listUsers()).users.map(u=>u.uid));
+    const p=await open({width:390,height:844});
+    await ready(p);
+    await fill(p,'welcome-user-input','分批测试');
+    await click(p,'welcome-user-btn');
+    await closeMessage(p,/欢迎/);
+    const users=(await auth.listUsers()).users.filter(u=>!known.has(u.uid));
+    assert.equal(users.length,1);
+    const uid=users[0].uid;
+    const base=store.doc(root+'/users/'+uid);
+    const [profile]=await base.collection('profiles').listDocuments();
+    const words=Array.from({length:101},(_,i)=>'term'+String.fromCharCode(97+Math.floor(i/26),97+i%26));
+    const batch=store.batch();
+    words.forEach((english,i)=>batch.create(base.collection('practiceSessions').doc('practice-'+i),{
+        userId:uid,profileId:profile.id,profileName:'分批测试',practiceMode:'单词拼写',mode:'spelling',
+        score:0,totalWords:1,accuracy:0,endTime:new Date(Date.UTC(2025,6,1)-i*10000),
+        sessionWords:[{english,chinese:'测试词'+i,wasCorrect:false,timeTakenSeconds:1}]
+    }));
+    await batch.commit();
+    // 个人空间无需返回首页或刷新即可接收另一个客户端写入的记录。
+    await isText(p,'wrong-words-count-display','101');
+    const before=await history(store,uid);
+    assert.equal(before.size,words.length);
+    await click(p,'hub-tab-wrong');
+    const boxes=p.locator('.wrong-session-checkbox');
+    assert.equal(await boxes.count(),50);
+    await isText(p,'hub-wrong-stat-tag','已选 101/101 组 (共 101 词)');
+    await click(p,'hub-wrong-btn-latest-3');
+    await click(p,'hub-wrong-btn-invert');
+    await isText(p,'hub-wrong-stat-tag','已选 98/101 组 (共 98 词)');
+    await p.locator('#hub-wrong-modes-grid [data-mode="spelling"]').click();
+    await click(p,'hub-wrong-launch-btn');
+    await isText(p,'progress','第 1 / 98 题');
+    await click(p,'back-to-menu-button');
+    await closeMessage(p,/未答题/);
+    await click(p,'hub-tab-wrong');
+    await click(p,'wrong-load-more');await click(p,'wrong-load-more');
+    assert.equal(await boxes.count(),101);
+    assert.deepEqual(await boxes.evaluateAll(nodes=>nodes.map(box=>[box.value,box.checked])),
+        words.map((_,i)=>['practice-'+i,i>=3]));
+    assert.equal(await p.locator('.session-words-list li').count(),0);
+    await p.locator('#inline-wrong-words-sessions-list .session-header').last().click();
+    assert.match(await p.locator('.session-words-list.show').innerText(),/测试词100/);
+    assert.deepEqual(await history(store,uid),before);
+    console.log('PASS 窄屏个人空间实时接收 101 场，仅渲染 50 组仍可启动反选的 98 词，展开最后一组，原件逐条一致');
+}
+
+function releaseHelpers(open,store,auth) {
+    const person=async label=>{
+        const known=new Set((await auth.listUsers()).users.map(u=>u.uid));
+        const p=await open({width:1366,height:810});
+        await ready(p);await fill(p,'welcome-user-input',label);
+        await click(p,'welcome-user-btn');await closeMessage(p,/欢迎/);
+        await isText(p,'current-user-display',label);
+        const created=(await auth.listUsers()).users.filter(u=>!known.has(u.uid));
+        assert.equal(created.length,1);
+        const uid=created[0].uid;
+        const profiles=store.collection(root+'/users/'+uid+'/profiles');
+        const [ref]=await profiles.listDocuments();
+        await click(p,'settings-gear-button');await p.locator('#auto-speak-checkbox').uncheck();await click(p,'settings-close-button');
+        return {p,uid,ref,profiles};
+    };
+    const begin=async(p,items)=>{
+        await click(p,'hub-tab-custom');await fill(p,'word-input',items);
+        const mode=p.locator('#hub-custom-modes-grid [data-mode="spelling"]');
+        if(await mode.getAttribute('aria-pressed')!=='true')await mode.click();
+        await click(p,'hub-custom-launch-btn');await show(p,'english-input');
+    };
+    const one=async p=>{
+        await begin(p,'owl#猫头鹰');await isText(p,'chinese-prompt','猫头鹰');
+        await answer(p,'owl');await click(p,'next-button');await show(p,'score-display');
+    };
+
+    return {person,begin,one};
+}
+
+async function checkReleaseP0(open,store,auth) {
+    const {person,one}=releaseHelpers(open,store,auth);
+    {
+        const {p,uid,ref}=await person('本机甲');
+        const code='preflight-quota';
+        await click(p,'settings-gear-button');
+        await fill(p,'sync-code-input',code);await click(p,'set-sync-button');await click(p,'create-space');
+        await closeMessage(p,/同步已连接/);
+        const inFamily=store.doc(root+'/users/'+code+'/profiles/'+ref.id);
+        assert.equal((await inFamily.get()).data().name,'本机甲');
+        await click(p,'clear-sync-button');await click(p,'confirm-clear-sync');
+        await isText(p,'settings-sync-status','未设置');
+        await isText(p,'current-user-display','本机甲');
+        await inFamily.update({name:'家庭甲'});
+        assert.equal((await ref.get()).data().name,'本机甲');
+        // 只模拟写入同步码时浏览器存储配额耗尽，网络、身份和数据库用实际模拟器。
+        await p.evaluate(()=>{
+            const save=Storage.prototype.setItem;
+            Storage.prototype.setItem=function(k,v){
+                if(k==='vocabSyncCode'){Storage.prototype.setItem=save;throw new DOMException('模拟存储空间不足','QuotaExceededError')}
+                return save.call(this,k,v);
+            };
+        });
+        await fill(p,'sync-code-input',code);await click(p,'set-sync-button');await click(p,'join-only');
+        await show(p,'message-dialog');
+        await closeMessage(p,/暂未连接/);
+        const status=await p.locator('#settings-sync-status').innerText();
+        await click(p,'settings-close-button');
+        const displayed=await p.locator('#current-user-display').innerText();
+        const remembered=await p.evaluate(()=>localStorage.getItem('vocabSyncCode'));
+        await one(p);
+        const home=await history(store,uid),family=await history(store,code);
+
+        assert.deepEqual([status,displayed,remembered],['未设置','本机甲',null]);
+        const results=rows=>[...rows.values()].map(s=>[s.profileId,s.profileName,s.score,s.sessionWords.map(w=>w.english)]);
+        assert.deepEqual(results(home),[[ref.id,'本机甲',1,['owl']]]);
+        assert.deepEqual(results(family),[]);
+
+        await click(p,'restart-button');
+        await click(p,'settings-gear-button');
+        await p.evaluate(()=>{
+            const save=Storage.prototype.setItem;
+            Storage.prototype.setItem=function(k,v){
+                if(k==='currentUserProfile'||k.startsWith('vocabProfile:'))throw new DOMException('模拟偏好拒写','SecurityError');
+                return save.call(this,k,v);
+            };
+        });
+        await fill(p,'sync-code-input',code);await click(p,'set-sync-button');await click(p,'join-only');
+        await closeMessage(p,/同步已连接/);
+        await isText(p,'settings-sync-status','已同步');
+        await show(p,'profile-preference-warning');
+        await click(p,'settings-close-button');
+        await isText(p,'current-user-display','家庭甲');
+        await one(p);
+        assert.deepEqual(await history(store,uid),home);
+        assert.deepEqual(results(await history(store,code)),[[ref.id,'家庭甲',1,['owl']]]);
+        await p.context().close();
+        console.log('PASS 同步码配额失败只写本机，重连后偏好拒写只写已核对的共享档案');
+    }
+    {
+        // 上一代代码创建时只有 name 和 createdAt，改名只改 name，练习只带 profileName。
+        const {p,uid,ref,profiles}=await person('原学员新名');
+        const code='legacy-preflight';
+        const start=new Date('2025-02-04T10:00:00Z'),end=new Date(+start+2000);
+        const original={name:'旧名',createdAt:new Date('2025-01-01T00:00:00Z')};
+        await ref.set(original);
+        const rows=store.collection(root+'/users/'+uid+'/practiceSessions');
+        const session={userId:uid,profileName:'旧名',practiceMode:'单词拼写',startTime:start,endTime:end,totalDurationSeconds:2,
+            score:0,totalWords:1,accuracy:0,sessionWords:[{english:'owl',chinese:'猫头鹰',wasCorrect:false,timeTakenSeconds:2}]};
+        await rows.doc('legacy').create(session);
+        await ref.update({name:'原学员新名'});
+        const newPerson=profiles.doc('reused-name');
+        await newPerson.create({name:'旧名',createdAt:new Date('2025-04-10T00:00:00Z')});
+        const before=await history(store,uid);
+        const beforeProfiles=(await profiles.get()).docs.map(d=>[d.id,d.data()]);
+        await p.reload();await isText(p,'current-user-display','原学员新名');
+        await p.locator('#loader').waitFor({state:'hidden'});await until(async()=>/需核实所属档案/.test(await p.locator('#history-status').textContent()),'旧记录归属提示');
+        const wrong1=await p.locator('#wrong-words-count-display').textContent();
+        const missing=await p.locator('#history-status').textContent();
+        await click(p,'settings-gear-button');
+        await p.locator('#history-review summary').click();
+        await show(p,'history-review-list');
+        const audit=await p.locator('#history-review-list li').allTextContents();
+        assert.equal(audit.length,1);
+        assert.match(audit[0],/练习早于同名档案的创建时间 · 记录编号 legacy/);
+        assert.doesNotMatch(audit[0],/owl|猫头鹰/);
+        await p.locator('#settings-user-list [data-id="reused-name"] .user-name').click();
+        await closeMessage(p,/已切换/);
+        const wrong2=await p.locator('#wrong-words-count-display').textContent();
+        await fill(p,'sync-code-input',code);await click(p,'set-sync-button');await click(p,'create-space');
+        await show(p,'message-dialog');
+        const notice=await p.locator('#message-dialog-text').innerText();
+        const dest=await history(store,code);
+        assert.deepEqual(await history(store,uid),before);
+        assert.deepEqual((await profiles.get()).docs.map(d=>[d.id,d.data()]),beforeProfiles);
+
+        assert.deepEqual([wrong1,wrong2],['0','0']);
+        assert.match(missing,/有 1 条记录需核实所属档案/);
+        assert.match(notice,/无法确定所属档案/);
+        assert.deepEqual([...dest.keys()],[]);
+        assert.deepEqual((await store.collection(root+'/users/'+code+'/profiles').get()).docs.map(d=>d.id),[]);
+        await p.context().close();
+        console.log('PASS 改名后新人复用旧名，早期记录明确待核实，两个档案不误计且不复制');
+    }
+
+    for(const answered of [false,true]){
+        const {p,uid,ref}=await person('原学员');
+        const base=store.doc(root+'/privateData/'+uid);
+        await base.collection('wordLibraries').doc('private').create({name:'虚拟私有词库',userId:uid});
+        await base.collection('wordSubsets').doc('unit').create({name:'虚拟单元',libraryId:'private',userId:uid});
+        const word=base.collection('libraryWords').doc('word');
+        await word.create({english:'owl',chinese:'模拟私有资料',libraryId:'private',subsetId:'unit',userId:uid});
+        const before=(await word.get()).data();
+        await click(p,'hub-tab-library');await p.locator('#library-scope').selectOption('private');
+        await click(p,'select-library-for-practice-button');await p.locator('.library-header').click();
+        await p.locator('.subset-node').filter({hasText:'虚拟单元'}).locator('.subset-checkbox').check();
+        await isText(p,'selected-word-count','1');await click(p,'confirm-library-selection-button');
+        await p.locator('#hub-library-modes-grid [data-mode="spelling"]').click();
+        await click(p,'hub-library-launch-btn');await isText(p,'chinese-prompt','模拟私有资料');
+        if(answered){
+            await answer(p,'owl');await show(p,'next-button');
+        }
+        assert.equal(new URL(p.url()).hostname,'127.0.0.1');
+        const beforeUsers=new Set((await auth.listUsers()).users.map(u=>u.uid));
+        // 只允许模拟器退出。确认新身份已生效，再核对界面和持久化数据。
+        await p.evaluate(async()=>{
+            const sdk=await import('/firebase-auth.js'),a=sdk.getAuth();
+            if(a.emulatorConfig?.host!=='127.0.0.1')throw Error('local auth emulator required');
+            await sdk.signOut(a);
+        });
+        await until(()=>p.evaluate(async original=>{
+            const a=(await import('/firebase-auth.js')).getAuth();
+            return !!a.currentUser && a.currentUser.uid!==original;
+        },uid),'新的模拟身份');
+        const newUsers=(await auth.listUsers()).users.filter(u=>!beforeUsers.has(u.uid));
+        assert.equal(newUsers.length,1);
+        await isText(p,'current-user-display','未选择');
+        await show(p,'welcome-user-input');
+        assert.equal(await p.locator('#quiz-section').isVisible(),false);
+        assert.equal(await p.locator('#english-input').isVisible(),false);
+        assert.equal(await p.locator('#english-input').inputValue(),'');
+        assert.equal(await p.locator('#chinese-prompt').textContent(),'');
+        assert.equal(await p.locator('body').textContent().then(s=>s.includes('模拟私有资料')),false);
+        assert.equal(await p.locator('#pending-practice').isVisible(),false);
+        const queued=()=>p.evaluate(async()=>{
+            const req=indexedDB.open('vocabulary-pending-practice');
+            const db=await new Promise((res,rej)=>{req.onsuccess=()=>res(req.result);req.onerror=()=>rej(req.error)});
+            try{
+                const all=db.transaction('pending').objectStore('pending').getAll();
+                return await new Promise((res,rej)=>{all.onsuccess=()=>res(all.result);all.onerror=()=>rej(all.error)});
+            }finally{db.close()}
+        });
+        if(answered)await until(async()=>(await queued()).length===1,'原身份待存');
+        const jobs=await queued();
+        assert.deepEqual(jobs.map(({owner,record})=>[owner.userId,owner.path,owner.profileId,record.userId,
+            record.profileId,record.score,record.sessionWords.map(w=>w.english)]),
+            answered?[[uid,root+'/users/'+uid,ref.id,uid,ref.id,1,['owl']]]:[]);
+        await fill(p,'welcome-user-input','新学员');await click(p,'welcome-user-btn');await closeMessage(p,/欢迎/);
+        await isText(p,'current-user-display','新学员');
+        assert.equal(await p.locator('#pending-practice').isVisible(),false);
+        assert.deepEqual(await queued(),jobs);
+        assert.deepEqual((await word.get()).data(),before);
+        for(const id of [uid,newUsers[0].uid])assert.deepEqual([...(await history(store,id)).keys()],[]);
+        await p.context().close();
+        console.log(answered?'PASS 切换身份时已判分私有题仅在原身份待存，新身份不能查看或补存':
+            'PASS 切换身份清空私有题面并停止答题，未作答不产生记录，词库原件不变');
+    }
+}
+
+async function checkReleaseP1(open,store,auth) {
+    const {person,begin,one}=releaseHelpers(open,store,auth);
+    const anotherTab=async p=>{
+        const q=await p.context().newPage();
+        q.setDefaultTimeout(7500);
+        q.on('pageerror',e=>{throw Error(e.message)});
+        await q.goto(p.url());
+        return q;
+    };
+    const pending=p=>p.evaluate(async()=>{
+        const req=indexedDB.open('vocabulary-pending-practice');
+        const db=await new Promise((res,rej)=>{req.onsuccess=()=>res(req.result);req.onerror=()=>rej(req.error)});
+        try{
+            if(!db.objectStoreNames.contains('pending'))return {count:null,missing:['pending']};
+            const count=db.transaction('pending').objectStore('pending').count();
+            return {count:await new Promise((res,rej)=>{count.onsuccess=()=>res(count.result);count.onerror=()=>rej(count.error)}),missing:[]};
+        }finally{db.close()}
+    });
+    {
+        const {p,uid,ref,profiles}=await person('学员甲');
+        await profiles.doc('second').create({name:'学员乙',legacyNames:[]});
+        const q=await anotherTab(p);
+        await isText(q,'current-user-display','学员甲');
+        await begin(p,'pear#梨');await answer(p,'pear');await show(p,'next-button');
+        await q.bringToFront();
+        await click(q,'settings-gear-button');
+        await q.locator('#settings-user-list [data-id="'+ref.id+'"] .archive-user-btn').click();
+        await click(q,'confirm-profile-archive');await isText(q,'current-user-display','学员乙');
+        assert.ok((await ref.get()).data().archivedAt);
+        await p.bringToFront();await isText(p,'current-user-display','学员乙');
+        assert.match(await p.locator('#persistent-profile-display').innerText(),/仍归开练档案 学员甲/);
+        await click(p,'next-button');await show(p,'score-display');
+        const before=await history(store,uid);
+        const result=records=>[...records.values()].map(s=>[s.profileId,s.profileName,s.score,s.sessionWords.map(w=>w.english)]);
+        assert.deepEqual(result(before),[[ref.id,'学员甲',1,['pear']]]);
+        await click(p,'restart-button');await one(p);
+        const saved=await history(store,uid);
+        for(const [id,fields] of before)assert.deepEqual(saved.get(id),fields);
+        assert.deepEqual(result(new Map([...saved].filter(([id])=>!before.has(id)))),[['second','学员乙',1,['owl']]]);
+        assert.equal(saved.size,2);
+        await p.reload();await isText(p,'current-user-display','学员乙');
+        assert.deepEqual(await history(store,uid),saved);
+        await p.context().close();
+        console.log('PASS 个人空间跨标签页归档，原练习写回甲，下一场只写乙，两场刷新后逐字段一致');
+    }
+    {
+        const {p,profiles,uid}=await person('起始档案');
+        const q=await anotherTab(p);
+        await isText(q,'current-user-display','起始档案');
+        for(const tab of [p,q]){
+            await tab.bringToFront();await click(tab,'user-switcher-trigger');
+            if(tab===q)await tab.locator('#user-switcher-list .user-switcher-item').filter({hasText:'同名测试'}).waitFor();
+            await click(tab,'user-switcher-create');await fill(tab,'inline-create-input','同名测试');
+            await click(tab,'inline-create-btn');
+            await closeMessage(tab,tab===p?/创建成功/:/已存在|同名/);
+        }
+        const matched=(await profiles.get()).docs.filter(d=>d.data().name==='同名测试');
+        assert.equal(matched.length,1);
+        await p.bringToFront();await isText(p,'current-user-display','同名测试');
+        await q.bringToFront();await click(q,'settings-gear-button');
+        await q.locator('#settings-user-list [data-id="'+matched[0].id+'"] .rename-user-btn').click();
+        await fill(q,'rename-user-input','改名成功');await click(q,'confirm-rename-user');await closeMessage(q,/已重命名/);
+        await p.bringToFront();await isText(p,'current-user-display','改名成功');
+        assert.deepEqual((await profiles.get()).docs.map(d=>d.data().name).sort(),['起始档案','改名成功'].sort());
+        assert.equal((await history(store,uid)).size,0);
+        await p.context().close();
+        console.log('PASS 双标签页依次创建同名档案仅保留一份，改名后另一页按原编号同步');
+    }
+    {
+        const {p,uid,ref}=await person('存档甲');
+        const code='archived-pending';
+        await click(p,'settings-gear-button');await fill(p,'sync-code-input',code);await click(p,'set-sync-button');await click(p,'create-space');
+        await closeMessage(p,/同步已连接/);await click(p,'settings-close-button');
+        const profiles=store.collection(root+'/users/'+code+'/profiles');
+        await profiles.doc('backup').create({name:'存档乙',legacyNames:[]});
+        await begin(p,'pear#梨');await answer(p,'pear');await show(p,'next-button');
+        await profiles.doc(ref.id).update({archivedAt:new Date()});
+        await show(p,'next-button');await isText(p,'current-user-display','存档乙');
+        await p.evaluate(()=>window.failPractice='before');
+        await click(p,'next-button');await show(p,'score-display');
+        const id=await p.evaluate(()=>window.observedId);
+        await show(p,'pending-review');
+        assert.match(await p.locator('#pending-overview-text').textContent(),/共有 1 场/);
+        assert.equal((await pending(p)).count,1);
+        assert.equal((await history(store,code)).size,0);
+        await p.reload();await isText(p,'current-user-display','存档乙');
+        await show(p,'pending-review');
+        assert.equal(await p.locator('#pending-practice').isVisible(),false);
+        assert.match(await p.locator('#pending-overview-text').textContent(),/共有 1 场/);
+        await click(p,'pending-review');await show(p,'pending-groups');
+        const summary=await p.locator('#pending-groups').innerText();
+        assert.match(summary,/存档甲（已归档）.*1 场/);
+        assert.doesNotMatch(summary,/pear|梨/);
+        assert.equal((await pending(p)).count,1);
+        await p.locator('#pending-groups button').filter({hasText:'恢复并切换'}).click();
+        await isText(p,'current-user-display','存档甲');
+        await show(p,'retry-practice');
+        const q=await anotherTab(p);
+        await isText(q,'current-user-display','存档甲');
+        await show(q,'retry-practice');
+        assert.equal((await history(store,code)).size,0);
+        await p.bringToFront();
+        await click(p,'retry-practice');
+        await p.locator('#pending-practice').waitFor({state:'hidden'});
+        await p.locator('#pending-overview').waitFor({state:'hidden'});
+        const restored=await history(store,code);
+        assert.deepEqual([...restored].map(([key,d])=>[key,d.profileId,d.score,d.sessionWords.map(w=>w.english)]),[[id,ref.id,1,['pear']]]);
+        assert.equal((await pending(p)).count,0);
+        assert.equal((await history(store,uid)).size,0);
+        assert.equal((await profiles.doc(ref.id).get()).data().archivedAt,null);
+        await q.bringToFront();
+        await q.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+        await q.locator('#pending-practice').waitFor({state:'hidden'});
+        await q.locator('#pending-overview').waitFor({state:'hidden'});
+        assert.deepEqual(await history(store,code),restored);
+        await p.context().close();
+        console.log('PASS 归档后保存失败，刷新仍显示待存总数，原档案恢复后按原编号补存一次');
+    }
+    {
+        const {p,uid}=await person('随机练习测试');
+        const base=store.doc(root+'/privateData/'+uid);
+        const lib=base.collection('wordLibraries').doc('testlib');
+        const unit=base.collection('wordSubsets').doc('testunit');
+        const word=base.collection('libraryWords').doc('testword');
+        await lib.create({name:'模拟课本',userId:uid});
+        await unit.create({name:'模拟单元',libraryId:lib.id,userId:uid});
+        await word.create({english:'owl',chinese:'旧义',libraryId:lib.id,subsetId:unit.id,userId:uid});
+        const requests=[];
+        const url=new URL('/api',p.url()).href;
+        assert.equal(new URL(url).hostname,'127.0.0.1');
+        await p.route(url,route=>{
+            const {action,data}=route.request().postDataJSON();
+            if(action==='generateSentences'){
+                requests.push([action,data.words.map(w=>[w.english,w.chinese])]);
+                return route.fulfill({json:{success:true,data:data.words.map(w=>({word:w.english,chinese:w.chinese,
+                    sentence:'There is an __ nearby.',distractors:['panda','fox','pear']}))}});
+            }
+            if(action==='mcqOptions'){
+                requests.push([action,data.wordList]);
+                return route.fulfill({json:{success:true,data:[{original_word:'owl',distractors:['garden','river','winter']}]}});
+            }
+            return route.fallback();
+        });
+        await click(p,'hub-tab-library');await p.locator('#library-scope').selectOption('private');
+        const launch=async mode=>{
+            await p.locator('#hub-library-modes-grid [data-mode="'+mode+'"]').click();
+            await click(p,'hub-library-launch-btn');
+        };
+        for(const meaning of ['旧义','新义']){
+            if(meaning==='新义')await word.update({chinese:meaning});
+            await launch('sentence-blank');await show(p,'sb-sentence');
+            await click(p,'sb-back-to-menu-button');await show(p,'hub-library-launch-btn');
+            await launch('mcq');await show(p,'mc-options-container');
+            assert.match(await p.locator('#mc-options-container [data-word="owl"]').innerText(),new RegExp(meaning));
+            await click(p,'mc-back-to-menu-button');await closeMessage(p,/未答题/);
+        }
+        assert.deepEqual(requests,[
+            ['generateSentences',[['owl','旧义']]],['mcqOptions',['owl']],
+            ['generateSentences',[['owl','新义']]],['mcqOptions',['owl']]
+        ]);
+        const before=(await word.get()).data();
+        for(const target of [unit,lib]){
+            await target.update({archivedAt:new Date()});
+            for(const mode of ['sentence-blank','mcq']){
+                await launch(mode);
+                await closeMessage(p,/没有可用的随机练习单词/);
+            }
+            assert.equal(requests.length,4);
+            await target.update({archivedAt:null});
+        }
+        await launch('sentence-blank');await show(p,'sb-sentence');
+        assert.equal(requests.length,5);
+        assert.deepEqual(requests.at(-1),['generateSentences',[['owl','新义']]]);
+        assert.deepEqual((await word.get()).data(),before);
+        assert.equal((await history(store,uid)).size,0);
+        await p.context().close();
+        console.log('PASS 随机填空和选择题使用最新释义，单元或整库归档后停止请求，恢复后重新可用');
+    }
+}
+
+async function checkReleaseP2(open,store,auth){
+    const {person,begin,one}=releaseHelpers(open,store,auth);
+    const summary=async p=>p.evaluate(async()=>{
+        const read=req=>new Promise((resolve,reject)=>{
+            req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+        });
+        const draft=await read(indexedDB.open('vocabulary-practice-drafts'));
+        const pending=await read(indexedDB.open('vocabulary-pending-practice'));
+        try{
+            const tx=draft.transaction(['summaries','papers','steps']);
+            const [items,papers,steps,queued]=await Promise.all([
+                read(tx.objectStore('summaries').getAll()),read(tx.objectStore('papers').count()),
+                read(tx.objectStore('steps').count()),read(pending.transaction('pending').objectStore('pending').getAllKeys())
+            ]);
+            return {items,papers,steps,queued};
+        }finally{draft.close();pending.close()}
+    });
+    const empty=async p=>assert.deepEqual(await summary(p),{items:[],papers:0,steps:0,queued:[]});
+    const resume=async(p,showId)=>{
+        await p.reload();
+        await show(p,'practice-drafts');
+        await p.locator('#draft-list .resume-draft').first().click();
+        await show(p,showId);
+        assert.equal(await p.locator('#draft-warning').isVisible(),false);
+    };
+    const choose=async(p,mode,words,count=null)=>{
+        await click(p,'hub-tab-custom');
+        await fill(p,'word-input',words);
+        await p.locator('#hub-custom-modes-grid [data-mode="'+mode+'"]').click();
+        if(count)await p.locator('#hub-custom-repetition-box [data-count="'+count+'"]').click();
+        await click(p,'hub-custom-launch-btn');
+    };
+    {
+        const {p,uid,ref}=await person('进度甲');
+        await one(p);await click(p,'restart-button');
+        const prior=await history(store,uid);
+        assert.equal(prior.size,1);
+        await begin(p,'pear#梨\ncat#猫');
+        const key={'梨':'pear','猫':'cat'};
+        const word=async()=>key[await p.locator('#chinese-prompt').innerText()];
+        const first=await word();
+        await answer(p,first);await click(p,'next-button');await isText(p,'progress','第 2 / 2 题');
+        const second=await word();
+        assert.notEqual(first,second);
+        await fill(p,'english-input',second[0]);
+        const {items,queued,papers}=await summary(p);
+        assert.deepEqual([items.length,papers,queued.length],[1,1,0]);
+        const [{id,index,answered}]=items;
+        assert.deepEqual([index,answered],[1,1]);
+        await p.reload();await show(p,'practice-drafts');
+        assert.match(await p.locator('#draft-list').innerText(),/第 2 \/ 2 题/);
+        assert.equal(await p.locator('#pending-practice').isVisible(),false);
+        assert.deepEqual(await history(store,uid),prior);
+        assert.deepEqual((await summary(p)).queued,[]);
+        const q=await p.context().newPage();q.setDefaultTimeout(7500);
+        q.on('pageerror',e=>{throw Error(e.message)});
+        await q.goto(p.url());await show(q,'practice-drafts');
+        await p.bringToFront();
+        await p.locator('#draft-list .resume-draft').click();await show(p,'english-input');
+        await isText(p,'progress','第 2 / 2 题');
+        assert.equal(await word(),second);
+        assert.equal(await p.locator('#english-input').inputValue(),second[0]);
+        await q.bringToFront();await q.locator('#draft-list .resume-draft').click();
+        await closeMessage(q,/其他标签页/);
+        await q.close();await p.bringToFront();
+        await answer(p,'wrong');await show(p,'correction-guide-box');
+        await fill(p,'english-input',second.slice(0,2));
+        await resume(p,'correction-guide-box');
+        assert.equal(await p.locator('#english-input').inputValue(),second.slice(0,2));
+        await fill(p,'english-input',second);
+        await show(p,'next-button');
+        await resume(p,'next-button');
+        assert.equal(await p.locator('#english-input').isDisabled(),true);
+        await click(p,'next-button');await show(p,'score-display');
+        const result=await history(store,uid);
+        for(const [k,v] of prior)assert.deepEqual(result.get(k),v);
+        assert.equal(result.size,2);
+        const row=result.get(id);
+        assert.deepEqual([row.userId,row.profileId,row.score,row.totalWords],[uid,ref.id,1,2]);
+        assert.deepEqual(row.sessionWords.map(w=>[w.english,w.wasCorrect]),[[first,true],[second,false]]);
+        await empty(p);
+        await p.reload();await isText(p,'current-user-display','进度甲');
+        await empty(p);assert.deepEqual(await history(store,uid),result);
+        await p.context().close();
+        console.log('PASS 已有成绩后刷新继续第二题，保留输入、跟拼和原题序，跨页互斥，按开场编号计分一次');
+    }
+    {
+        const {p,uid,ref,profiles}=await person('隔离甲');
+        await profiles.doc('second').create({name:'隔离乙',legacyNames:[]});
+        await begin(p,'tea#私有释义');
+        await answer(p,'tea');await show(p,'next-button');
+        const [{id}]=(await summary(p)).items;
+        await p.reload();await show(p,'practice-drafts');
+        const switchTo=async(id,label)=>{
+            await click(p,'user-switcher-trigger');
+            await p.locator('#user-switcher-list [data-id="'+id+'"]').click();
+            await isText(p,'current-user-display',label);
+        };
+        await switchTo('second','隔离乙');
+        await p.reload();await isText(p,'current-user-display','隔离乙');
+        assert.equal(await p.locator('#practice-drafts').isVisible(),false);
+        assert.doesNotMatch(await p.locator('body').textContent(),/私有释义/);
+        await switchTo(ref.id,'隔离甲');await show(p,'practice-drafts');
+        const space='draftGroup';
+        await click(p,'settings-gear-button');await fill(p,'sync-code-input',space);
+        await click(p,'set-sync-button');await click(p,'create-space');
+        await closeMessage(p,/同步已连接/);await click(p,'settings-close-button');
+        await isText(p,'current-user-display','隔离甲');
+        assert.equal(await p.locator('#practice-drafts').isVisible(),false);
+        assert.deepEqual((await summary(p)).items.map(d=>[d.id,d.owner.path]),[[id,root+'/users/'+uid]]);
+        assert.equal((await history(store,space)).size,0);
+        await click(p,'settings-gear-button');await click(p,'clear-sync-button');await click(p,'confirm-clear-sync');
+        await show(p,'practice-drafts');await click(p,'settings-close-button');
+        await p.locator('#draft-list .resume-draft').click();await show(p,'next-button');
+        await p.evaluate(()=>window.failPractice='before');
+        await click(p,'next-button');await closeMessage(p,/本机保留/);
+        await show(p,'retry-practice');
+        assert.deepEqual(await summary(p),{items:[],papers:0,steps:0,queued:[id]});
+        assert.equal((await history(store,uid)).size,0);
+        await p.reload();await show(p,'retry-practice');
+        assert.equal(await p.locator('#practice-drafts').isVisible(),false);
+        await click(p,'retry-practice');await p.locator('#pending-practice').waitFor({state:'hidden'});
+        const restored=await history(store,uid);
+        assert.deepEqual([...restored].map(([key,r])=>[key,r.profileId,r.score,r.sessionWords[0].english]),[[id,ref.id,1,'tea']]);
+        assert.equal((await history(store,space)).size,0);
+        await empty(p);await p.context().close();
+        console.log('PASS 草稿隔离不同档案及同编号共享空间，结算失败刷新仅剩待存，原编号只补存一次');
+    }
+    {
+        const {p,uid}=await person('多场练习');
+        await p.setViewportSize({width:320,height:640});
+        await one(p);await click(p,'restart-button');
+        const prior=await history(store,uid);
+        await begin(p,'owl#猫头鹰');await fill(p,'english-input','o');
+        await p.reload();await show(p,'practice-drafts');
+        const [{id}]=(await summary(p)).items;
+        await choose(p,'typing-words','tea#茶',3);
+        await show(p,'english-input');
+        await answer(p,'tea');await click(p,'next-button');
+        await isText(p,'progress','第 1 / 1 词 · 第 2/3 遍 (总计 2/3 题)');
+        await p.reload();await show(p,'practice-drafts');
+        await until(async()=>await p.locator('#draft-list > div').count()===2,'两份独立草稿');
+        assert.ok(await p.locator('#draft-list').evaluate(el=>el.scrollWidth<=el.clientWidth));
+        const old=p.locator('#draft-list > div').filter({hasText:'看中文拼写'});
+        await old.locator('.discard-draft').click();await closeMessage(p,/放弃这份/);
+        assert.equal((await summary(p)).items.length,2);
+        await old.locator('.discard-draft').click();await click(p,'confirm-discard-draft');
+        await until(async()=>(await summary(p)).items.length===1,'只放弃一份');
+        const kept=(await summary(p)).items[0];
+        assert.notEqual(kept.id,id);assert.equal(kept.index,1);
+        assert.deepEqual(await history(store,uid),prior);
+        await resume(p,'english-input');
+        for(const i of [2,3]){
+            await isText(p,'progress','第 1 / 1 词 · 第 '+i+'/3 遍 (总计 '+i+'/3 题)');
+            await answer(p,'tea');await click(p,'next-button');
+        }
+        await show(p,'score-display');
+        const after=await history(store,uid);
+        for(const [k,v] of prior)assert.deepEqual(after.get(k),v);
+        assert.equal(after.size,2);
+        const typed=after.get(kept.id);
+        assert.deepEqual([typed.mode,typed.totalWords,typed.score],['typing-words',3,3]);
+        await empty(p);await p.context().close();
+        console.log('PASS 窄屏多份草稿互不覆盖，取消与确认放弃不改历史，多遍跟打从原遍次继续');
+    }
+    {
+        const {p,uid}=await person('原题恢复');
+        const base=store.doc(root+'/privateData/'+uid);
+        const lib=base.collection('wordLibraries').doc('draftbook');
+        const unit=base.collection('wordSubsets').doc('draftunit');
+        const word=base.collection('libraryWords').doc('draftword');
+        await lib.create({name:'单词本',userId:uid});
+        await unit.create({name:'第一组',libraryId:lib.id,userId:uid});
+        await word.create({english:'owl',chinese:'猫头鹰',libraryId:lib.id,subsetId:unit.id,userId:uid});
+        const before=(await word.get()).data(),calls=[];
+        const api=new URL('/api',p.url());
+        assert.equal(api.hostname,'127.0.0.1');
+        await p.route(api.href,route=>{
+            const {action}=route.request().postDataJSON();
+            if(action==='generateSentences'){
+                calls.push(action);
+                return route.fulfill({json:{success:true,data:[{word:'owl',sentence:'An __ flies.',chinese:'猫头鹰',
+                    distractors:['garden','winter','river']}]}});
+            }
+            if(action==='mcqOptions'){
+                calls.push(action);
+                return route.fulfill({json:{success:true,data:[{original_word:'owl',distractors:['garden','winter','river']}]}});
+            }
+            return route.fallback();
+        });
+        await click(p,'hub-tab-library');await p.locator('#library-scope').selectOption('private');
+        const launch=async mode=>{
+            await click(p,'hub-tab-library');
+            await p.locator('#hub-library-modes-grid [data-mode="'+mode+'"]').click();
+            await click(p,'hub-library-launch-btn');
+        };
+        for(const mode of ['mcq','sentence-blank']){
+            const mc=mode==='mcq',box=mc?'mc-options-container':'sb-options-container',next=mc?'mc-next-button':'sb-next-button';
+            await launch(mode);await show(p,box);
+            const options=p.locator('#'+box+' button');
+            const labels=await options.allTextContents();
+            assert.equal(labels.length,4);
+            await resume(p,box);
+            assert.deepEqual(await options.allTextContents(),labels);
+            await options.filter({hasText:mc?'river':'owl'}).click();await show(p,next);
+            const chosen=await options.evaluateAll(rows=>rows.map(b=>[b.textContent,b.className,b.disabled]));
+            const [{id}]=(await summary(p)).items;
+            await resume(p,next);
+            assert.deepEqual(await options.evaluateAll(rows=>rows.map(b=>[b.textContent,b.className,b.disabled])),chosen);
+            assert.ok(chosen.every(r=>r[2]));
+            assert.equal(chosen.filter(r=>r[1].includes('wrong-answer')).length,mc?1:0);
+            await click(p,next);await show(p,mc?'score-display':'sb-completion');
+            const row=(await history(store,uid)).get(id);
+            assert.deepEqual([row.mode,row.score,row.totalWords,row.sessionWords[0].english],[mode,mc?0:1,1,'owl']);
+            await click(p,mc?'restart-button':'sb-restart-btn');
+            await empty(p);
+        }
+        assert.deepEqual(calls,['mcqOptions','generateSentences']);
+        assert.equal((await history(store,uid)).size,2);
+        assert.deepEqual((await word.get()).data(),before);
+        await p.context().close();
+        console.log('PASS 随机选择和句子填空在作答前后刷新，原选项、锁定状态和分数一致，恢复不重新出题');
+    }
+    {
+        const {p,uid}=await person('卡片进度');
+        await choose(p,'flashcard','cat#猫\ntea#茶');await show(p,'flashcard-content');
+        await click(p,'flashcard-next-button');await isText(p,'flashcard-progress','单词卡 2 / 2');
+        await show(p,'flashcard-content');
+        await resume(p,'flashcard-content');
+        await isText(p,'flashcard-progress','单词卡 2 / 2');
+        await isText(p,'flashcard-chinese','茶');
+        await click(p,'flashcard-next-button');await show(p,'flashcard-finish-menu-button');
+        await click(p,'flashcard-finish-menu-button');await empty(p);
+        assert.equal((await history(store,uid)).size,0);
+        await choose(p,'dictation','tea#茶');await show(p,'english-input');
+        await fill(p,'english-input','te');await resume(p,'english-input');
+        assert.equal(await p.locator('#english-input').inputValue(),'te');
+        await show(p,'dictation-card-speak-btn');
+        await answer(p,'oops');await click(p,'correction-skip-link');
+        await click(p,'next-button');await show(p,'score-display');
+        const prior=await history(store,uid);
+        assert.deepEqual([...prior.values()].map(r=>[r.mode,r.score]),[['dictation',0]]);
+        await click(p,'restart-button');await click(p,'review-expand');
+        await p.locator('#review-card [data-mode="flashcard"]').click();
+        await click(p,'start-review-main-btn');await show(p,'flashcard-content');
+        await resume(p,'flashcard-content');
+        await click(p,'flashcard-next-button');await show(p,'flashcard-finish-menu-button');
+        await until(async()=>(await history(store,uid)).size===2,'恢复复习卡后写入');
+        const final=await history(store,uid);
+        for(const [key,value] of prior)assert.deepEqual(final.get(key),value);
+        assert.deepEqual([...final.values()].filter(r=>r.mode==='flashcard').map(r=>[r.totalWords,r.countsForAccuracy]),[[1,false]]);
+        await empty(p);
+        await p.context().close();
+        console.log('PASS 听写保留未提交输入，预习卡按原页继续且不计分，复习卡仅在翻完后保存进度');
+    }
+}
+
+async function checkWorksheets(open,store,auth){
+    const {person,one}=releaseHelpers(open,store,auth);
+    const mode=(p,name)=>p.locator('[data-output="'+name+'"]').click();
+    const version=(p,name)=>p.locator('#sheet-version [data-key="'+name+'"]').click();
+    const prompts=p=>p.locator('#sheet-rows td:nth-child(2)').allTextContents();
+    const capture=process.env.VOCAB_SHEET_DIR;
+    const file=name=>capture+'/'+process.env.VOCAB_CHANNEL+'-'+name;
+    const screenshot=async(p,name)=>{
+        if(capture)await p.screenshot({path:file(name+'.png'),animations:'disabled'});
+    };
+    const custom=async(p,text)=>{
+        await click(p,'hub-tab-custom');await fill(p,'word-input',text);
+        await click(p,'hub-custom-sheet');await show(p,'sheet-page');
+    };
+    const docx=async(p,name)=>{
+        const download=p.waitForEvent('download');
+        await click(p,'sheet-generate');
+        const result=await download;
+        assert.ok(result.suggestedFilename().endsWith(name+'.docx'));
+        if(capture)await result.saveAs(file(name+'.docx'));
+        const bytes=(await import('node:fs')).readFileSync(await result.path());
+        return p.evaluate(async base64=>{
+            const zip=await window.JSZip.loadAsync(base64,{base64:true});
+            const xml=await zip.file('word/document.xml').async('string');
+            const doc=new DOMParser().parseFromString(xml,'application/xml');
+            if(doc.querySelector('parsererror'))throw Error('试卷格式错误');
+            const rows=[...doc.getElementsByTagNameNS('*','tr')];
+            return {text:doc.documentElement.textContent,rows:rows.slice(1).map(tr=>
+                [...tr.getElementsByTagNameNS('*','tc')].map(tc=>tc.textContent))};
+        },bytes.toString('base64'));
+    };
+    {
+        const {p,uid}=await person('出卷测试');
+        await one(p);await click(p,'restart-button');
+        const before=await history(store,uid);
+        assert.equal(before.size,1);
+        const source=['apple#苹果','pear#梨','orange#橙子','watermelon#西瓜','grape#葡萄','peach#桃子','banana#香蕉',
+            'tomato#番茄','potato#土豆','carrot#胡萝卜','tea#茶','milk#牛奶','bread#面包','rice#米饭','egg#鸡蛋',
+            'chicken#鸡肉','fish#鱼','soup#汤','butter#黄油','cake#蛋糕','ice cream#冰淇淋','coffee#咖啡',
+            'juice#果汁','water#水','salad#沙拉'];
+        const list=source.join('\n');
+        await screenshot(p,'home');
+        await custom(p,list);
+        assert.equal((await prompts(p)).length,20);
+        await fill(p,'sheet-count','26');await show(p,'sheet-notice');
+        assert.ok(await p.locator('#sheet-generate').isDisabled());
+        await click(p,'sheet-all');await click(p,'sheet-shuffle');
+        const shuffled=await prompts(p);
+        assert.deepEqual([...shuffled].sort(),source.map(q=>q.split('#')[1]).sort());
+        for(const name of ['word','online','pdf']){
+            await mode(p,name);
+            assert.deepEqual(await prompts(p),shuffled);
+        }
+        await click(p,'sheet-reset');await fill(p,'sheet-name','食物与饮料');
+        await screenshot(p,'preview');
+        for(const width of [390,320]){
+            await sizeHome(p,width,800);
+            await screenshot(p,'preview-'+width);
+            const size=await p.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);
+            assert.equal(size[0],size[1]);
+        }
+        await sizeHome(p,1366,840);
+        await p.evaluate(()=>{window.print=()=>{window.printCount=(window.printCount||0)+1;};});
+        for(const [key,name] of [['no','学生卷'],['yes','参考答案']]){
+            await mode(p,'pdf');await version(p,key);
+            await click(p,'sheet-generate');
+            await p.emulateMedia({media:'print'});
+            assert.equal(await p.locator('#sheet-config').isVisible(),false);
+            assert.equal(await p.locator('#persistent-profile-display').isVisible(),false);
+            const visible=await p.locator('body').innerText();
+            assert.equal(visible.includes('apple'),key==='yes');
+            assert.equal(visible.includes('出卷测试'),false);
+            const pdf=await p.pdf({preferCSSPageSize:true,...(capture?{path:file(name+'.pdf')}:{})});
+            assert.equal(pdf.subarray(0,5).toString(),'%PDF-');
+            await p.emulateMedia({media:'screen'});
+            await mode(p,'word');
+            const exported=await docx(p,name);
+            assert.equal(exported.text.includes('apple'),key==='yes');
+            assert.deepEqual(exported.rows,source.map((r,i)=>{
+                const [en,zh]=r.split('#');return [String(i+1),zh,key==='yes'?en:''];
+            }));
+        }
+        assert.equal(await p.evaluate(()=>window.printCount),2);
+        await click(p,'sheet-back');
+        assert.equal(await p.locator('#word-input').inputValue(),list);
+        assert.equal(await p.locator('#practice-drafts').isVisible(),false);
+        assert.deepEqual(await history(store,uid),before);
+        await p.context().close();
+        console.log('PASS 打印和 Word 学生卷与答案分离，原序和抽题共用同一题组，导出未增加学习记录');
+    }
+    {
+        const {p,uid,ref}=await person('在线学员');
+        await one(p);await click(p,'restart-button');
+        const before=await history(store,uid);
+        await custom(p,'big#大的\nlarge#大的\npear#梨\nice cream#冰淇淋\napple#苹果');
+        assert.deepEqual(await prompts(p),['大的','梨','冰淇淋','苹果']);
+        await version(p,'yes');await mode(p,'online');
+        assert.doesNotMatch(await p.locator('#sheet-page').innerText(),/large|pear|apple/);
+        await click(p,'sheet-generate');await show(p,'sheet-exam');
+        const fields=p.locator('#sheet-rows input');
+        await fields.nth(2).fill('ice');
+        await fields.first().fill('small');
+        await fields.first().fill(' LARGE ');
+        await click(p,'sheet-back');await show(p,'practice-drafts');
+        assert.match(await p.locator('#draft-list').innerText(),/已填 2 \/ 4/);
+        assert.deepEqual(await history(store,uid),before);
+        const resume=async()=>{
+            await p.locator('.resume-draft').click();await show(p,'sheet-exam');
+            assert.deepEqual(await prompts(p),['大的','梨','冰淇淋','苹果']);
+        };
+        await resume();
+        assert.equal(await fields.first().inputValue(),' LARGE ');
+        await fields.nth(2).fill('ice   cream');
+        await fields.nth(1).fill('bear');
+        await fields.nth(1).fill('');
+        await p.reload();await show(p,'practice-drafts');await resume();
+        assert.deepEqual(await fields.evaluateAll(list=>list.map(n=>n.value)),[' LARGE ','','ice   cream','']);
+        await fields.nth(1).fill('bear');
+        await click(p,'sheet-blank');
+        assert.equal(await fields.nth(3).evaluate(n=>n===document.activeElement),true);
+        await sizeHome(p,390,844);await screenshot(p,'online');
+        p.once('dialog',dialog=>dialog.dismiss());
+        await click(p,'sheet-submit');
+        assert.deepEqual(await history(store,uid),before);
+        p.once('dialog',dialog=>dialog.accept());
+        await click(p,'sheet-submit');await show(p,'sheet-result');
+        assert.match(await p.locator('#sheet-result').innerText(),/2 \/ 4 题.*50%.*错题 2 道.*1 道未作答/);
+        await screenshot(p,'result');
+        const final=await history(store,uid);
+        for(const [id,row] of before)assert.deepEqual(final.get(id),row);
+        const additions=[...final].filter(([id])=>!before.has(id));
+        assert.equal(additions.length,1);
+        const record=additions[0][1];
+        assert.deepEqual([record.profileId,record.score,record.totalWords,record.mode,record.source],[ref.id,2,4,'spelling','custom']);
+        assert.deepEqual(record.sessionWords.map(w=>[w.english,w.wasCorrect,w.timeTakenSeconds]),[
+            ['large',true,null],['pear',false,null],['ice cream',true,null],['apple',false,null]]);
+        await click(p,'sheet-back');await click(p,'hub-tab-wrong');
+        await isText(p,'wrong-words-count-display','2');
+        await click(p,'hub-wrong-btn-latest-1');await click(p,'hub-wrong-sheet');await show(p,'sheet-page');
+        assert.deepEqual((await prompts(p)).sort(),['梨','苹果'].sort());
+        await click(p,'sheet-back');await p.reload();await isText(p,'current-user-display','在线学员');
+        assert.equal(await p.locator('#practice-drafts').isVisible(),false);
+        assert.deepEqual(await history(store,uid),final);
+        await p.context().close();
+        console.log('PASS 在线整卷跳题、清空、暂存及刷新恢复，交卷自动批改保存一场，错题可再次出卷');
+    }
+    {
+        const {p,uid,ref}=await person('词库试卷');
+        const base=store.doc(root+'/privateData/'+uid);
+        await base.collection('wordLibraries').doc('private').create({name:'个人教材',userId:uid});
+        await base.collection('wordSubsets').doc('unit').create({name:'单元一',libraryId:'private',userId:uid});
+        const word=base.collection('libraryWords').doc('owl');
+        await word.create({english:'owl',chinese:'旧释义',libraryId:'private',subsetId:'unit',userId:uid});
+        await click(p,'hub-tab-library');await p.locator('#library-scope').selectOption('private');
+        await click(p,'hub-library-sheet');await p.locator('.library-header').click();
+        await p.locator('.subset-checkbox').first().check();
+        await isText(p,'selected-word-count','1');await isText(p,'confirm-and-start','确认并出卷');
+        await word.update({chinese:'猫头鹰'});
+        const original=(await word.get()).data();
+        await click(p,'confirm-and-start');await show(p,'sheet-page');
+        assert.deepEqual(await prompts(p),['猫头鹰']);
+        await mode(p,'online');await click(p,'sheet-generate');await show(p,'sheet-exam');
+        await p.locator('#sheet-rows input').fill('owl');
+        await p.evaluate(()=>window.failPractice='before');
+        await click(p,'sheet-submit');await closeMessage(p,/本机保留/);
+        const id=await p.evaluate(()=>window.observedId);
+        await show(p,'sheet-result');
+        assert.equal((await history(store,uid)).size,0);
+        await p.reload();await show(p,'retry-practice');
+        assert.equal(await p.locator('#practice-drafts').isVisible(),false);
+        await click(p,'retry-practice');await p.locator('#pending-practice').waitFor({state:'hidden'});
+        const saved=await history(store,uid);
+        assert.deepEqual([...saved].map(([k,r])=>[k,r.profileId,r.source,r.score,r.totalWords]),[[id,ref.id,'library',1,1]]);
+        assert.deepEqual((await word.get()).data(),original);
+        await p.context().close();
+        console.log('PASS 已选词库出卷核对新释义，断网交卷转入待存并按原号补存一次，词库原件不变');
+    }
+}

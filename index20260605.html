@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+    <meta http-equiv="refresh" content="0;url=./index.html">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1216,6 +1217,8 @@
     </style>
 </head>
 <body>
+    <p>旧版页面已停用，请<a href="./index.html">进入新版继续练习</a>。历史记录会保留。</p>
+    <template id="legacy-page">
 
     <div class="container">
         <div id="loader">
@@ -2152,7 +2155,7 @@
         };
 
         // Merriam-Webster Learner's Dictionary 发音（与 Free Dictionary 同级别，可单独或同时勾选）
-        const MW_LEARNERS_KEY = '44796062-34b9-41b4-830e-404aaa3f6e96';
+        const MW_LEARNERS_KEY = "";
         const MW_LEARNERS_API = 'https://www.dictionaryapi.com/api/v3/references/learners/json';
         const MW_FETCH_TIMEOUT_MS = 3500;
         const mwAudioUrlCache = new Map();
@@ -4131,6 +4134,7 @@ Provide the response as a single, valid JSON array of objects. Each object must 
         updatePracticeModeDisplay();
         updateStartButtonState();
     </script>
+</template>
 </body>
 </html>
 

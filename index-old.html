@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+    <meta http-equiv="refresh" content="0;url=./index.html">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>智能英语单词默写 Pro</title>
@@ -928,6 +929,8 @@
     </style>
 </head>
 <body>
+    <p>旧版页面已停用，请<a href="./index.html">进入新版继续练习</a>。历史记录会保留。</p>
+    <template id="legacy-page">
 
     <div class="container">
         <div id="loader">
@@ -1522,7 +1525,7 @@
 
 
         // --- Gemini API Configuration ---
-        const API_KEY = "AIzaSyA8xQDv2G067hky7jECUaKOJrb3fpsBamc"; 
+        const API_KEY = "";
         const API_URL_TEXT = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${API_KEY}`;
         
         // --- Custom Message Dialog Function ---
@@ -3566,6 +3569,7 @@ Provide the response as a single, valid JSON array of objects. Each object must 
         updatePracticeModeDisplay();
         updateStartButtonState();
     </script>
+</template>
 </body>
 </html>
 

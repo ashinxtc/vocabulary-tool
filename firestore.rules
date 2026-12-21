@@ -2,15 +2,118 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // 公共数据：单词库、单词、排行榜（所有人可读，认证用户可写）
-    match /artifacts/vocabulary-29bb0/public/{document=**} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null;
+    function signedIn() {
+      return request.auth != null;
+    }
+    function member(space) {
+      return signedIn() && (request.auth.uid == space ||
+        (exists(/databases/$(database)/documents/artifacts/vocabulary-29bb0/syncGroups/$(space)/members/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/artifacts/vocabulary-29bb0/syncGroups/$(space)/members/$(request.auth.uid)).data.get('revokedAt',null) == null));
+    }
+    function validName(row) {
+      return row.name is string && row.name.size() > 0 && row.name.size() <= 20;
+    }
+    function canManage(row) {
+      return signedIn() && (request.auth.token.get('libraryAdmin', false) == true ||
+        row.get('userId', null) == request.auth.uid);
+    }
+    function libraryOwner(id) {
+      return canManage(get(/databases/$(database)/documents/artifacts/vocabulary-29bb0/public/data/wordLibraries/$(id)).data);
     }
 
-    // 用户数据：支持同步码访问（认证用户可读写任意路径）
-    match /artifacts/vocabulary-29bb0/users/{anyId}/{document=**} {
-      allow read, write: if request.auth != null;
+    // 整单元编辑由服务端事务完成。客户端仅允许根据扫描时的原词修正标点。
+    function punctuationOnly() {
+      return resource.data.get('removedAt',null) == null &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['english','normalizedFrom']) &&
+        request.resource.data.get('normalizedFrom',null) == resource.data.get('english',null) &&
+        request.resource.data.english is string && request.resource.data.english.size() > 0;
+    }
+
+    // 客户端不能签发成员资格、修改配对信息或覆盖限额、排行榜。
+    match /artifacts/vocabulary-29bb0/users/{space} {
+      match /profiles/{profile} {
+        allow read: if member(space);
+        // 新建、改名、复制与归档统一在已验证登录身份的服务端事务中处理。
+        allow update: if member(space) && validName(request.resource.data) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['wrongArchivedAt']);
+      }
+
+      match /mergeOwners/{uid}/profiles/{sourceId} {
+        allow read: if member(space) && request.auth.uid == uid;
+        allow create: if member(space) && request.auth.uid == uid &&
+          request.resource.data.keys().hasOnly(['targetId']) &&
+          request.resource.data.targetId is string &&
+          exists(/databases/$(database)/documents/artifacts/vocabulary-29bb0/users/$(uid)/profiles/$(sourceId)) &&
+          exists(/databases/$(database)/documents/artifacts/vocabulary-29bb0/users/$(space)/profiles/$(request.resource.data.targetId));
+      }
+      match /practiceSessions/{session} {
+        allow read: if member(space);
+        // 旧场次只读。客户端不能修改或删除任何已写入的练习。
+        allow create: if member(space) && request.resource.data.userId == request.auth.uid &&
+          request.resource.data.get('profileId', null) is string &&
+          request.resource.data.sessionWords is list &&
+          exists(/databases/$(database)/documents/artifacts/vocabulary-29bb0/users/$(space)/profiles/$(request.resource.data.profileId));
+      }
+      match /settings/preferences {
+        allow read: if member(space);
+        allow create, update: if member(space) && request.resource.data.diff(
+          resource == null ? {} : resource.data).affectedKeys().hasOnly([
+            'autoSpeak','listeningDictationDefault','googleTts','merriamWebsterTts',
+            'showExampleSentence','pronunciationCheck','soundEffects','updatedAt'
+          ]);
+      }
+    }
+    // 授权变动由服务端写入，设备只订阅自己的状态。
+    match /artifacts/vocabulary-29bb0/syncGroups/{space}/members/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+    }
+    // 私有词库绑定登录身份，不继承同步成员或公共词库管理员权限。
+    match /artifacts/vocabulary-29bb0/privateData/{uid} {
+      function self() { return signedIn() && request.auth.uid == uid; }
+      match /wordLibraries/{id} {
+        allow read: if self();
+        allow create: if self() && request.resource.data.userId == uid;
+        allow update: if self() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']);
+      }
+      match /wordSubsets/{id} {
+        allow read: if self();
+        allow create: if self() && request.resource.data.userId == uid &&
+          get(/databases/$(database)/documents/artifacts/vocabulary-29bb0/privateData/$(uid)/wordLibraries/$(request.resource.data.libraryId)).data.get('archivedAt',null) == null;
+        allow update: if self() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']);
+      }
+      match /libraryWords/{id} {
+        allow read: if self();
+        allow update: if self() && punctuationOnly();
+      }
+    }
+    match /artifacts/vocabulary-29bb0/public/data {
+      match /typingScores/top10 {
+        allow read: if signedIn();
+      }
+      match /wordLibraries/{id} {
+        allow read: if signedIn();
+        allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+        allow update: if canManage(resource.data) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']);
+      }
+      match /wordSubsets/{id} {
+        allow read: if signedIn();
+        allow create: if signedIn() && request.resource.data.userId == request.auth.uid &&
+          libraryOwner(request.resource.data.libraryId) &&
+          get(/databases/$(database)/documents/artifacts/vocabulary-29bb0/public/data/wordLibraries/$(request.resource.data.libraryId)).data.get('archivedAt',null) == null;
+        allow update: if (canManage(resource.data) || libraryOwner(resource.data.libraryId)) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']);
+      }
+      match /libraryWords/{id} {
+        allow read: if signedIn();
+        allow create: if signedIn() && request.resource.data.userId == request.auth.uid &&
+          libraryOwner(request.resource.data.libraryId) &&
+          get(/databases/$(database)/documents/artifacts/vocabulary-29bb0/public/data/wordLibraries/$(request.resource.data.libraryId)).data.get('archivedAt',null) == null &&
+          get(/databases/$(database)/documents/artifacts/vocabulary-29bb0/public/data/wordSubsets/$(request.resource.data.subsetId)).data.get('archivedAt',null) == null &&
+          get(/databases/$(database)/documents/artifacts/vocabulary-29bb0/public/data/wordSubsets/$(request.resource.data.subsetId)).data.libraryId == request.resource.data.libraryId;
+        allow update: if (canManage(resource.data) || libraryOwner(resource.data.libraryId)) &&
+          punctuationOnly();
+      }
     }
   }
 }
