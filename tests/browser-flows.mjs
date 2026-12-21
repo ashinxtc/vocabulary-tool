@@ -1539,12 +1539,12 @@ async function checkWorksheets(open,store,auth){
         await click(p,'hub-tab-custom');await fill(p,'word-input',text);
         await click(p,'hub-custom-sheet');await show(p,'sheet-page');
     };
-    const docx=async(p,name)=>{
+    const docx=async(p,name,prefix='')=>{
         const download=p.waitForEvent('download');
         await click(p,'sheet-generate');
         const result=await download;
         assert.ok(result.suggestedFilename().endsWith(name+'.docx'));
-        if(capture)await result.saveAs(file(name+'.docx'));
+        if(capture)await result.saveAs(file(prefix+name+'.docx'));
         const bytes=(await import('node:fs')).readFileSync(await result.path());
         return p.evaluate(async base64=>{
             const zip=await window.JSZip.loadAsync(base64,{base64:true});
@@ -1670,6 +1670,61 @@ async function checkWorksheets(open,store,auth){
         assert.deepEqual(await history(store,uid),final);
         await p.context().close();
         console.log('PASS 在线整卷跳题、清空、暂存及刷新恢复，交卷自动批改保存一场，错题可再次出卷');
+    }
+    {
+        const {p,uid}=await person('错题再出卷');
+        const begin=async()=>{
+            await mode(p,'online');await click(p,'sheet-generate');await show(p,'sheet-exam');
+        };
+        const fields=p.locator('#sheet-rows input');
+        const home=async()=>{
+            await click(p,'sheet-back');await p.reload();await isText(p,'current-user-display','错题再出卷');
+        };
+        await custom(p,'bank#银行\nbig#大的\nlarge#大的');
+        await begin();
+        await fields.first().fill('river');await fields.last().fill('small');
+        await p.evaluate(()=>window.failPractice='before');
+        await click(p,'sheet-submit');await closeMessage(p,/本机保留/);
+        await show(p,'sheet-result');await home();await show(p,'retry-practice');
+        await click(p,'retry-practice');await p.locator('#pending-practice').waitFor({state:'hidden'});
+        const first=await history(store,uid);
+        assert.equal(first.size,1);
+        assert.deepEqual([...first.values()][0].sessionWords[1].accepted,['big','large']);
+        await custom(p,'bank#河岸\negg#鸡蛋');
+        await begin();
+        await fields.first().fill('river');await fields.last().fill('egg');
+        await click(p,'sheet-submit');await show(p,'sheet-result');await home();
+        const before=await history(store,uid);
+        assert.equal(before.size,2);
+        for(const [id,row] of first)assert.deepEqual(before.get(id),row);
+        await click(p,'hub-tab-wrong');await isText(p,'wrong-words-count-display','2');
+        await click(p,'hub-wrong-btn-select-all');await click(p,'hub-wrong-sheet');await show(p,'sheet-page');
+        assert.deepEqual(await prompts(p),['河岸','银行','大的']);
+        await version(p,'yes');
+        assert.deepEqual(await p.locator('#sheet-rows td:last-child').allTextContents(),['bank','bank','big / large']);
+        await mode(p,'word');
+        const key=await docx(p,'参考答案','错题-');
+        assert.deepEqual(key.rows,[['1','河岸','bank'],['2','银行','bank'],['3','大的','big / large']]);
+        await version(p,'no');
+        assert.deepEqual((await docx(p,'学生卷','错题-')).rows.map(r=>r[2]),['','','']);
+        assert.deepEqual(await history(store,uid),before);
+        await begin();
+        await fields.first().fill('bank');await fields.nth(1).fill('bank');await fields.last().fill(' LARGE ');
+        await click(p,'sheet-back');await p.reload();await show(p,'practice-drafts');
+        await p.locator('.resume-draft').click();await show(p,'sheet-exam');
+        await click(p,'sheet-submit');await show(p,'sheet-result');
+        assert.match(await p.locator('#sheet-result').innerText(),/3 \/ 3 题.*100%.*错题 0 道/);
+        await home();
+        const after=await history(store,uid);
+        assert.equal(after.size,3);
+        for(const [id,row] of before)assert.deepEqual(after.get(id),row);
+        const [[,retry]]=[...after].filter(([id])=>!before.has(id));
+        assert.deepEqual([retry.source,retry.score,retry.totalWords],['wrong',3,3]);
+        assert.deepEqual(retry.sessionWords.map(w=>[w.english,w.chinese,w.wasCorrect]),[
+            ['bank','河岸',true],['bank','银行',true],['large','大的',true]
+        ]);
+        await p.context().close();
+        console.log('PASS 错题试卷补存、刷新和暂存恢复均保留同义答案及同词不同义，导出与判分一致');
     }
     {
         const {p,uid,ref}=await person('词库试卷');

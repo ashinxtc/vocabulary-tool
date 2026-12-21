@@ -632,5 +632,36 @@ test('在线交卷沿用拼写归一化，词组和可接受答案通过，空�
     assert.equal(isIndependentRecall(record),true);
     assert.deepEqual([record.totalWords,record.score,record.accuracy],[4,2,0.5]);
     assert.ok(record.sessionWords.every(w=>w.timeTakenSeconds===null && w.answerMode==='spelling' && !('response' in w)));
+    assert.deepEqual(record.sessionWords[0].accepted,['large','big']);
+    assert.notEqual(record.sessionWords[0].accepted,marked[0].accepted);
+    assert.ok(record.sessionWords.slice(1).every(w=>!('accepted' in w)));
     assert.deepEqual([...memoryHistory([record])].map(([k,v])=>[k,v.errorCount]),[['big',0],["that's enough",0],['cat',1],['dog',1]]);
+});
+
+test('多答案试卷分段、回执和合并核对全部候选词，不把同分不同题误认作同一场',()=>{
+    const answers=Array.from({length:1200},(_,i)=>({
+        english:'big',chinese:'大的'+i,accepted:['big','large','a'.repeat(240)+i],
+        wasCorrect:false,answerMode:'spelling',response:'small',timeTakenSeconds:null
+    }));
+    const record=buildSession({owner:{profileName:a.name,profileId:a.id,userId:'uid'},
+        details:{mode:'spelling',source:'wrong',practiceMode:'看中文写单词试卷'},start:date(0),end:date(1000),words:answers});
+    checkPracticeSize(answers);
+    const pieces=splitPractice('synonyms',record);
+    assert.ok(pieces.length>1);
+    const {sessions,incomplete}=joinPractice(pieces.map(({id,data})=>({id,...structuredClone(data)})).reverse());
+    const source={id:'synonyms',...record};
+    assert.deepEqual(incomplete,[]);
+    assert.deepEqual(sessions,[source]);
+    assert.ok(samePractice(source,sessions[0]));
+    assert.equal(planMerge([a],[source],[a],sessions,'uid').sessions.length,0);
+    const altered=structuredClone(source);
+    altered.sessionWords.at(-1).accepted[1]='great';
+    assert.equal(samePractice(source,altered),false);
+    assert.throws(()=>planMerge([a],[source],[a],[altered],'uid'),/冲突/);
+    delete altered.sessionWords.at(-1).accepted;
+    assert.equal(samePractice(source,altered),false);
+    assert.equal(samePractice(altered,structuredClone(altered)),true);
+    const long='long'.repeat(65000);
+    assert.throws(()=>checkPracticeSize([{english:'a',chinese:'题面',accepted:['a',long]}]),/分组/);
+    assert.throws(()=>checkPracticeSize([{english:'a',chinese:'题面',accepted:['a','b'.repeat(90000)]}],35),/减少/);
 });

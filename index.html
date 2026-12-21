@@ -9901,6 +9901,10 @@ shine#发光"></textarea>
                     end:record.endTime,words:answers});
                 if(!copy || !ownProfile(owner))return;
                 copy.totalDurationSeconds=record.totalDurationSeconds;
+                // 旧版待存单没有候选列表。只对本次核对用的临时副本采用旧格式。
+                if(paper.kind==='worksheet' && record.sessionWords.every(w=>w.accepted===undefined)){
+                    for(const word of copy.sessionWords)delete word.accepted;
+                }
                 if(!samePractice(copy,record))return;
                 await store.remove(id);
                 clearTail(id);
@@ -12787,7 +12791,7 @@ shine#发光"></textarea>
                     if(epoch===authEpoch)hideLoader();
                 }
             } else if (source === 'wrong') {
-                const selection=selectedWrongWords();
+                const selection=selectedWrongWords(mode==='worksheet');
                 if (!selection.count) {
                     showMessage('请至少勾选一个包含错题的历史会话。');
                     return;
@@ -12867,21 +12871,30 @@ shine#发光"></textarea>
         const wrongPageSize=50;
         let wrongWordsSelectionCache=null, wrongVisible=wrongPageSize;
         const selectionSummaries=new WeakMap();
-        const selectedWrongWords=()=>{
+        const selectedWrongWords=(forSheet=false)=>{
             const groups=currentWrongSessions(), ids=wrongWordsSelectionCache;
             const cached=selectionSummaries.get(groups);
-            if(cached && cached.ids===ids)return cached;
-            const words=new Map();
+            if(!forSheet && cached && cached.ids===ids)return cached;
+            const words=new Map(), sheetWords=[];
             let count=0;
             if(ids?.size)for(const session of groups){
                 if(!ids.has(session.id))continue;
                 count++;
                 for(const word of session.sessionWords){
-                    if(word.wasCorrect===false && word.english){
-                        words.set(normalizeForCompare(word.english),{english:word.english,chinese:word.chinese});
+                    if(word.wasCorrect!==false || !word.english)continue;
+                    const {english,chinese,accepted}=word;
+                    if(forSheet){
+                        // 先还原选中场次的所有题面，再由 prepareWorksheet 按中文合题、同题答案去重。
+                        // 旧记录没有候选列表，或列表与错题原词不符时，只采用已保存的原词。
+                        const answers=Array.isArray(accepted) && accepted[0]===english &&
+                            accepted.every(a=>typeof a==='string' && normalizeWordText(a)) ? accepted : [english];
+                        for(const answer of answers)sheetWords.push({english:answer,chinese});
+                    }else{
+                        words.set(normalizeForCompare(english),{english,chinese});
                     }
                 }
             }
+            if(forSheet)return {ids,count,words:sheetWords};
             const result={ids,count,words:[...words.values()]};
             selectionSummaries.set(groups,result);
             return result;

@@ -1847,6 +1847,56 @@ test('试卷中途切换身份不计分，原学员可继续，双击交卷只�
     assert.deepEqual(sessions.slice(1),original);
 });
 
+test('错题试卷再出卷保留原题的全部答案，二次作答可写另一同义词',async t=>{
+    const {open}=localDraftFixture(t);
+    const page=await open(), {el,run,sessions,writes}=page;
+    const type=await openTestSheet(page,'big#大的\nlarge#大的\npear#梨');
+    type(0,'small');type(1,'pear');
+    await el('sheet-submit').onclick();await turn();
+    assert.equal(writes[0].score,1);
+    const original=structuredClone(sessions);
+    run("goBackToMainMenu();switchHubSegment('wrong')");
+    el('hub-wrong-btn-latest-1').click();
+    await run("launchHubExercise('wrong','worksheet')");
+    assert.deepEqual(structuredClone(run('worksheet.items')),[
+        {english:'big',chinese:'大的',accepted:['big','large']}
+    ]);
+    el('sheet-config').querySelector('[data-output="online"]').click();
+    el('sheet-generate').click();await turn();
+    type(0,' LARGE ');
+    await el('sheet-submit').onclick();await turn();
+    assert.deepEqual(writes.map(r=>[r.source,r.score,r.totalWords]),[['custom',1,2],['wrong',1,1]]);
+    assert.equal(writes[1].sessionWords[0].english,'large');
+    assert.deepEqual(structuredClone(sessions.slice(1)),original);
+});
+
+test('错题试卷按选中场次保留同词不同义，重复词义合并，旧题和其他练习保持兼容',async t=>{
+    const {init,run,el,sessions}=app(t);
+    const wrong=(english,chinese,extra={})=>({english,chinese,wasCorrect:false,...extra});
+    const rows=[
+        [wrong('bank','河岸'),wrong('flower','花朵'),wrong('pear','梨',{wasCorrect:true})],
+        [wrong('bank','银行'),wrong('BANK','河岸'),wrong('flower','花儿')],
+        [wrong('bank','银行'),wrong('cat','猫',{accepted:['wrong','fake']})]
+    ];
+    sessions.splice(0,sessions.length,...rows.map((sessionWords,i)=>({
+        ...session('r'+i,'A',false),endTime:new Date(1700000000000-i*1000),sessionWords
+    })),session('other','B',false));
+    const before=structuredClone(sessions);
+    await init();run("switchHubSegment('wrong')");
+    const preview=async action=>{
+        el('hub-wrong-btn-'+action).click();
+        await run("launchHubExercise('wrong','worksheet')");
+        const items=structuredClone(run('worksheet.items'));
+        run('closeWorksheetPreview()');await turn();
+        return items.map(q=>[q.chinese,q.accepted]);
+    };
+    const latest=[['河岸',['bank']],['花朵',['flower']]];
+    assert.deepEqual(await preview('latest-1'),latest);
+    assert.deepEqual(await preview('select-all'),[...latest,['银行',['bank']],['花儿',['flower']],['猫',['cat']]]);
+    assert.deepEqual(Array.from(run('selectedWrongWords().words'),w=>w.english.toLowerCase()),['bank','flower','cat']);
+    assert.deepEqual(sessions,before);
+});
+
 test('在线试卷拒绝错误的已填数量、冒用的答案或被伪判分的草稿，保留副本',async t=>{
     const {open,drafts,pending}=localDraftFixture(t);
     const initial=await open(), type=await openTestSheet(initial);
@@ -1880,4 +1930,31 @@ test('试卷保存回执不明时按场次核对，同步确认后清除匹配�
     await page.el('retry-practice').onclick();await turn();
     assert.deepEqual([drafts.size,pending.size,page.writes.length],[0,0,1]);
     assert.deepEqual(structuredClone(page.sessions),original);
+});
+
+test('升级前没有候选列表的试卷待存单按原格式补存，旧草稿核对后清理',async t=>{
+    const {open,drafts,pending,store}=localDraftFixture(t);
+    const page=await open(), type=await openTestSheet(page,'big#大的\nlarge#大的');
+    const {win,el,run,sessions,writes}=page;
+    const original=structuredClone(sessions);
+    const {buildSession,setDoc}=win, remove=store.remove;
+    win.buildSession=options=>{
+        const record=buildSession(options);
+        for(const w of record.sessionWords)delete w.accepted;
+        return record;
+    };
+    store.remove=async()=>{throw Error('模拟关闭页面时草稿尚未清理')};
+    win.setDoc=async()=>{throw Error('模拟旧版保存中断')};
+    type(0,'small');
+    await el('sheet-submit').onclick();await turn();
+    assert.deepEqual([drafts.size,pending.size,writes.length],[1,1,0]);
+    const [[id,entry]]=pending;
+    assert.ok(!('accepted' in entry.record.sessionWords[0]));
+    win.buildSession=buildSession;win.setDoc=setDoc;store.remove=remove;
+    run('goBackToMainMenu()');await turn();
+    await el('retry-practice').onclick();await turn();
+    assert.deepEqual([drafts.size,pending.size,writes.length],[0,0,1]);
+    assert.equal(sessions[0].id,id);
+    assert.deepEqual(structuredClone(writes[0].sessionWords),entry.record.sessionWords);
+    assert.deepEqual(sessions.slice(1),original);
 });

@@ -5,7 +5,20 @@ import {normalizeWordText} from './practice-input.mjs';
 // 每份文档另留路径、汇总、时间戳和分段元数据的空间。
 const utf8 = new TextEncoder();
 const partLimit = 480 * 1024, writeLimit = 5 * 1024 * 1024, overhead = 8192;
-const sizeOf = w => 160 + utf8.encode(w?.english ?? '').length + utf8.encode(w?.chinese ?? '').length;
+function sizeOf(w) {
+    let english = utf8.encode(w?.english ?? '').length;
+    let choices = 0;
+    if (Array.isArray(w?.accepted) && w.accepted.length > 1) {
+        // 答对时 english 会换成实际命中的候选词。开场按最长答案预留，分段时沿用同一预算。
+        choices = 32;
+        for (const answer of w.accepted) {
+            const bytes = utf8.encode(answer).length;
+            choices += 16 + bytes;
+            english = Math.max(english, bytes);
+        }
+    }
+    return 160 + english + utf8.encode(w?.chinese ?? '').length + choices;
+}
 const tooLarge = '本次练习内容过长，请减少每词遍数或分组选词后开始。原词表已保留。';
 
 // 预检与保存使用相同预算。超出一次原子提交的范围时在开练前提示，绝不截断。
@@ -78,8 +91,14 @@ function sameHeader(a,b) {
 export function samePractice(a,b) {
     return !!a && !!b && sameHeader(a,b) && Array.isArray(b.sessionWords) &&
         a.sessionWords.length===b.sessionWords.length &&
-        a.sessionWords.every((w,i)=>['english','chinese','wasCorrect','timeTakenSeconds','answerMode']
-            .every(k=>w[k]===b.sessionWords[i]?.[k]));
+        a.sessionWords.every((w,i)=>{
+            const other=b.sessionWords[i];
+            if (!other || !['english','chinese','wasCorrect','timeTakenSeconds','answerMode']
+                .every(k=>w[k]===other[k])) return false;
+            if (w.accepted===undefined && other.accepted===undefined) return true;
+            return Array.isArray(w.accepted) && Array.isArray(other.accepted) &&
+                w.accepted.length===other.accepted.length && w.accepted.every((v,j)=>v===other.accepted[j]);
+        });
 }
 
 // 独立的待存区，不修改 Firestore 缓存。只按当前身份、空间和档案读取。

@@ -111,8 +111,11 @@ export function wrongSessions(sessions, profile, profiles) {
 export function buildSession({owner, details, start, end, words}) {
     const from = timeMs(start), to = timeMs(end);
     if (!owner?.userId || !owner.profileId || !owner.profileName || from == null || to == null || to < from) return null;
+    const worksheet = details.practiceMode === '看中文写单词试卷';
     const sessionWords = words.filter(w => typeof w?.wasCorrect === 'boolean' && w.english).map(w => ({
         english: w.english, chinese: w.chinese ?? null, wasCorrect: w.wasCorrect,
+        // 单答案仍由 english 完整表示。多答案只增加题目元数据，不增加作答次数。
+        ...(worksheet && Array.isArray(w.accepted) && w.accepted.length > 1 ? {accepted:[...w.accepted]} : {}),
         ...(['dictation','spelling'].includes(w.answerMode)?{answerMode:w.answerMode}:{}),
         timeTakenSeconds: Number.isFinite(w.timeTakenSeconds) && w.timeTakenSeconds >= 0 ? w.timeTakenSeconds : null
     }));
@@ -165,7 +168,7 @@ function evidence(s) {
     return JSON.stringify([start,end,start == null && end == null ? s.id : null,
         s.practiceMode ?? null, s.source ?? null, s.mode ?? null, s.score ?? null, s.totalWords ?? null,
         s.accuracy ?? null, s.totalDurationSeconds ?? null,
-        s.sessionWords.map(w => [w?.english,w?.chinese,w?.wasCorrect,w?.timeTakenSeconds,w?.answerMode??null])]);
+        s.sessionWords.map(w => [w?.english,w?.chinese,w?.wasCorrect,w?.timeTakenSeconds,w?.answerMode??null,w?.accepted??null])]);
 }
 
 export const profileNameKey = name => typeof name==='string' ? name.normalize('NFKC').trim().toLowerCase() : '';
