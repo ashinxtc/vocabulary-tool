@@ -6059,7 +6059,7 @@ shine#发光"></textarea>
 
             <div id="manage-view">
                 <div class="modal-section">
-                    <h4>我的单词库</h4>
+                    <h4 id="manage-library-heading">公共词库</h4>
                     <p class="library-visibility"></p>
                     <div class="modal-add-new-trigger" id="toggle-new-library" role="button" tabindex="0">新建单词库</div>
                     <div class="modal-add-new-form" id="new-library-form">
@@ -6085,13 +6085,14 @@ shine#发光"></textarea>
 
                 <div class="words-drawer" id="words-management-section">
                     <div class="words-drawer-header">
-                        <span class="words-drawer-title">向 <span id="current-subset-name"></span> 添加单词</span>
+                        <span class="words-drawer-title">编辑「<span id="current-subset-name"></span>」的单词</span>
                         <button type="button" class="words-drawer-close" id="words-drawer-close" title="收起">收起</button>
                     </div>
                     <div class="words-drawer-body">
                         <textarea id="subset-words-input" placeholder="每行一个单词，格式：英文#中文"></textarea>
+                        <p class="qi-note">每行写「英文#中文」。原有同词不同义的行可分别修改，删行后保存会提示确认移除。</p>
                         <div class="modal-upload-area">
-                            <p>或从文件导入单词</p>
+                            <p>从文件追加新词，重复词会跳过</p>
                             <div class="modal-upload-buttons">
                                 <button id="select-subset-file-button" class="secondary">选择文件</button>
                                 <button id="upload-subset-confirm-button" disabled>读取到编辑区</button>
@@ -7045,8 +7046,9 @@ shine#发光"></textarea>
             LIBRARIES_COLLECTION=base+'/wordLibraries';
             SUBSETS_COLLECTION=base+'/wordSubsets';
             WORDS_COLLECTION=base+'/libraryWords';
+            document.getElementById('manage-library-heading').textContent=personal?'私有词库':'公共词库';
             const hint=personal?'私有词库仅当前登录身份可读。清除浏览器身份后可能无法找回。同步练习仍对空间成员可见。':
-                '公共词库对所有登录用户可见，包括匿名用户。可在首页切换到私有词库。';
+                '所有登录账号（包括自动登录的匿名账号）都能编辑、移除、归档和恢复公共词库内容，改动对所有人可见。个人资料请放入私有词库。';
             document.querySelectorAll('.library-visibility').forEach(node=>node.textContent=hint+' 使用 AI 功能时会发送相关内容。');
             allLibraries=[];allSubsets=[];allWordsInCurrentLibrary=[];
             selectedLibraryId=selectedLibraryName=selectedSubsetId=selectedSubsetName=subsetBaseline=null;
@@ -10031,8 +10033,8 @@ shine#发光"></textarea>
             reader.onerror = error => reject(error);
         });
 
-        const parseWordInput = text => {
-            const result = parseVocabularyText(text);
+        const parseWordInput = (text,existingEnglish=null) => {
+            const result = parseVocabularyText(text,existingEnglish);
             if (!result.issues.length) return result.words;
             const preview = result.issues.slice(0,5).map(row =>
                 `第 ${row.line} 行「${escapeHtml(row.text.slice(0,50))}」${row.reason}`).join('<br>');
@@ -10457,8 +10459,9 @@ shine#发光"></textarea>
         };
 
 
-        const processWordsForQuiz = async (inputWords, allowMissing = false) => {
-            const {rows} = uniqueVocabulary(inputWords);
+        const processWordsForQuiz = async (inputWords, allowMissing = false) =>
+            completeWordRows(uniqueVocabulary(inputWords).rows,allowMissing);
+        const completeWordRows = async (rows, allowMissing = false) => {
             const epoch=authEpoch;
             const result = await completeMeanings(rows,names=>{
                 checkIdentityEpoch(epoch);
@@ -13220,7 +13223,8 @@ shine#发光"></textarea>
                 ]);
                 if(path!==WORDS_COLLECTION)return;
                 const visible=inActiveUnits(libs,units);
-                const editable = new Set(readDocs(libs).filter(canManageLibrary).map(lib => lib.id));
+                // 设置中的批量标点修复仍按原有权限直接写入，不随公共词库编辑权限扩大。
+                const editable = new Set(readDocs(libs).filter(lib=>libraryAdmin || lib.userId===userId).map(lib => lib.id));
                 snap.docs.forEach(d => {
                     const data = d.data();
                     if (!data.libraryId || !visible(data) || (!libraryAdmin && data.userId !== userId && !editable.has(data.libraryId))) return;
@@ -13593,7 +13597,7 @@ shine#发光"></textarea>
 
         createLibraryButton.addEventListener('click', async () => {
             const name = newLibraryNameInput.value.trim();
-            if (!name) { showMessage('请输入单词库名称。'); return; }
+            if (!name || name.length>120) { showMessage('请输入 1 至 120 个字符的单词库名称。'); return; }
             if (!userId) { showMessage('用户未认证，无法创建单词库。'); return; }
             showLoader('正在创建单词库...');
             try {
@@ -13616,9 +13620,24 @@ shine#发光"></textarea>
         });
         toggleNewLibrary.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleNewLibrary.click(); } });
 
-        const canManageLibrary = library => !!library && (libraryAdmin || library.userId === userId);
-        const canManageSubset = subset => !!subset && (subset.userId === userId ||
-            canManageLibrary(allLibraries.find(l => l.id === subset.libraryId)));
+        const canManageLibrary = library => !!(isAuthReady && userId && library &&
+            (libraryScope==='public' || (libraryScope==='private' && library.userId===userId)));
+        const canManageSubset = subset => !!subset && canManageLibrary(allLibraries.find(l => l.id === subset.libraryId));
+        const prepareRename = (path,item) => {
+            const epoch=authEpoch, scope=libraryScope, oldName=item.name, archived=!!item.archivedAt;
+            const current=()=>epoch===authEpoch && scope===libraryScope && isAuthReady;
+            const ref=doc(db,path,item.id);
+            return async name=>{
+                if(!current())return false;
+                const saved=await runTransaction(db,async tx=>{
+                    const row=(await tx.get(ref)).data();
+                    if(!current() || !row || row.name!==oldName || !!row.archivedAt!==archived)return false;
+                    tx.update(ref,{name});
+                    return true;
+                });
+                return saved && current();
+            };
+        };
 
         const confirmLibraryChange = (kind,item) => {
             const whole=kind==='library', restoreWords=kind==='restoreWords';
@@ -13743,7 +13762,8 @@ shine#发光"></textarea>
             if (target.classList.contains('rename-library-button')) {
                 const libraryId = target.dataset.id;
                 const library = allLibraries.find(lib => lib.id === libraryId);
-                if (!canManageLibrary(library)) return showMessage('只有创建者或管理员能修改词库。');
+                if (!canManageLibrary(library)) return showMessage('请核对登录状态或词库范围。');
+                const rename=prepareRename(LIBRARIES_COLLECTION,library);
                 const libraryName = escapeHtml(library.name);
                 const promptHtml = `请输入「${libraryName}」的新名称<br><input type="text" id="rename-input" value="${libraryName}">`;
 
@@ -13751,11 +13771,11 @@ shine#发光"></textarea>
                 
                 document.getElementById('confirm-rename').onclick = async () => {
                     const newName = document.getElementById('rename-input').value.trim();
-                    if (!newName) { showMessage('请输入有效的单词库名称。'); return; }
+                    if (!newName || newName.length>120) { showMessage('请输入 1 至 120 个字符的单词库名称。'); return; }
                     
                     showLoader('正在重命名...');
                     try {
-                        await updateDoc(doc(db, LIBRARIES_COLLECTION, libraryId), { name: newName });
+                        if(!await rename(newName))return showMessage('词库或登录状态已变化，请重新打开核对。');
                         applySelection(selectedLibraryWords.map(w=>w.libraryId===libraryId?{...w,libraryName:newName}:w));
                         if (selectedLibraryId === libraryId) { selectedLibraryName = newName; }
                         await loadLibrariesForManageMode();
@@ -13771,13 +13791,15 @@ shine#发光"></textarea>
 
         createSubsetButton.addEventListener('click', async () => {
             const name = newSubsetNameInput.value.trim();
-            if (!name) { showMessage('请输入子集名称。'); return; }
+            if (!name || name.length>120) { showMessage('请输入 1 至 120 个字符的子集名称。'); return; }
             if (!selectedLibraryId) { showMessage('请先选择一个单词库。'); return; }
-            if (!userId) { showMessage('用户未认证，无法创建子集。'); return; }
+            const libraryId=selectedLibraryId, epoch=authEpoch, path=SUBSETS_COLLECTION;
+            const library=allLibraries.find(l=>l.id===libraryId);
+            if (!canManageLibrary(library) || library.archivedAt) return showMessage('请重新选择可用的词库。');
             showLoader('正在创建子集...');
             try {
-                const subsetsRef = collection(db, SUBSETS_COLLECTION);
-                await addDoc(subsetsRef, { name: name, libraryId: selectedLibraryId, userId: userId });
+                await addDoc(collection(db,path),{name,libraryId,userId});
+                if(epoch!==authEpoch || path!==SUBSETS_COLLECTION || selectedLibraryId!==libraryId)return;
                 newSubsetNameInput.value = '';
                 newSubsetForm.classList.remove('modal-add-new-form--open');
                 await loadSubsetsForManageMode(selectedLibraryId);
@@ -13897,6 +13919,7 @@ shine#发光"></textarea>
                 const subsetId = target.dataset.id;
                 const subset = allSubsets.find(s => s.id === subsetId);
                 if (!canManageSubset(subset)) return showMessage('没有修改此子集的权限。');
+                const rename=prepareRename(SUBSETS_COLLECTION,subset);
                 const subsetName = escapeHtml(subset.name);
                 const promptHtml = `请输入「${subsetName}」的新名称<br><input type="text" id="rename-input" value="${subsetName}">`;
 
@@ -13904,12 +13927,12 @@ shine#发光"></textarea>
 
                 document.getElementById('confirm-rename-subset').onclick = async () => {
                     const newName = document.getElementById('rename-input').value.trim();
-                    if (!newName) { showMessage('请输入有效的子集名称。'); return; }
+                    if (!newName || newName.length>120) { showMessage('请输入 1 至 120 个字符的子集名称。'); return; }
                     showLoader('正在重命名...');
                     try {
-                        await updateDoc(doc(db, SUBSETS_COLLECTION, subsetId), { name: newName });
+                        if(!await rename(newName))return showMessage('子集或登录状态已变化，请重新打开核对。');
                         applySelection(selectedLibraryWords.map(w=>w.subsetId===subsetId?{...w,subsetName:newName}:w));
-                        if (selectedSubsetId === subsetId) selectedSubsetName = newName;
+                        if (selectedSubsetId === subsetId) selectedSubsetName = currentSubsetNameSpan.textContent = newName;
                         await loadSubsetsForManageMode(selectedLibraryId);
                         showMessage('子集名称已更新。');
                     } catch (error) {
@@ -13962,7 +13985,7 @@ shine#发光"></textarea>
                 if (!parsed) return;
                 const importedWords = await processWordsForQuiz(parsed);
                 if (selectedSubsetId!==target || selectedSubsetFile!==file)return;
-                const existing = parseWordInput(subsetWordsInput.value);
+                const existing = parseUnitInput(subsetWordsInput.value);
                 if (!existing) return;
                 const existingWords = new Set(existing.map(w => normalizeForCompare(w.english)));
                 const newWordsToAppend = importedWords.filter(w => !existingWords.has(normalizeForCompare(w.english)));
@@ -14008,49 +14031,64 @@ shine#发光"></textarea>
                 changes.map(s=>escapeHtml(s)).join('<br>')+'</div></details>');
         };
         let subsetBaseline=null;
+        const parseUnitInput = text=>{
+            if(!subsetBaseline || subsetBaseline.id!==selectedSubsetId){
+                showMessage('缺少打开单元时的词表，请重新打开核对。');
+                return null;
+            }
+            return parseWordInput(text,new Set(JSON.parse(subsetBaseline.snapshot).map(row=>row[1])));
+        };
         const wordSnapshot = rows=>JSON.stringify(rows.map(w=>[w.id??null,w.english??null,w.chinese??null])
             .sort((a,b)=>String(a[0]).localeCompare(String(b[0]))));
 
         saveSubsetWordsButton.addEventListener('click', async () => {
             if (!selectedSubsetId) { showMessage('请先选择一个子集。'); return; }
             const subsetId = selectedSubsetId, libraryId = selectedLibraryId;
+            const scope=libraryScope, epoch=authEpoch;
+            const current=()=>scope===libraryScope && epoch===authEpoch && selectedSubsetId===subsetId && selectedLibraryId===libraryId;
             if (!canManageLibrary(allLibraries.find(l => l.id === libraryId))) return showMessage('此单词库为只读。');
             const rawWordsInput = subsetWordsInput.value.trim();
             saveSubsetWordsButton.disabled = true;
             saveSubsetWordsButton.textContent = '正在保存...';
             
             try {
-                const parsedWordsFromInput = parseWordInput(rawWordsInput);
+                const parsedWordsFromInput = parseUnitInput(rawWordsInput);
                 if (!parsedWordsFromInput) return;
                 if (rawWordsInput && !parsedWordsFromInput.length) return showMessage('未检测到有效单词，原词库已保留。');
-                const processedWordsFromInput = await processWordsForQuiz(parsedWordsFromInput);
+                const processedWordsFromInput = await completeWordRows(parsedWordsFromInput);
+                if(!current())return;
                 const existingWordsInSubset = await loadWordsFromSubset(subsetId);
-                if (selectedSubsetId !== subsetId || selectedLibraryId !== libraryId || rawWordsInput !== subsetWordsInput.value.trim()) {
+                if (!current() || rawWordsInput !== subsetWordsInput.value.trim()) {
                     return showMessage('选择或内容已变更，请重新保存。');
                 }
-                const processedKeys = new Set(processedWordsFromInput.filter(w => w.chinese).map(w => normalizeForCompare(w.english)));
-                if (parsedWordsFromInput.some(w => !processedKeys.has(normalizeForCompare(w.english)))) {
+                if (processedWordsFromInput.length!==parsedWordsFromInput.length || processedWordsFromInput.some(w=>!w.chinese)) {
                     return showMessage('有单词未能处理，已暂停保存。请核对输入，原词库已保留。');
                 }
 
                 if (subsetBaseline?.id===subsetId && subsetBaseline.snapshot!==wordSnapshot(existingWordsInSubset)) {
                     return showUnitConflict(subsetBaseline.snapshot,existingWordsInSubset);
                 }
-                const existingWordsMap = new Map(existingWordsInSubset.map(w => [normalizeForCompare(w.english),w]));
-                if (existingWordsMap.size !== existingWordsInSubset.length || existingWordsMap.has('')) {
-                    return showMessage('原单元有重名或缺少英文的词，已保留原文，暂停整单元覆盖。可使用快速导入追加新词。');
+                const counts=new Map();
+                for(const w of existingWordsInSubset){
+                    const k=normalizeForCompare(w.english);
+                    if(!k)return showMessage('原单元存在空词，已保留原文。可使用快速导入追加新词。');
+                    counts.set(k,(counts.get(k)||0)+1);
                 }
-                const removed=existingWordsInSubset.filter(w=>!processedKeys.has(normalizeForCompare(w.english))).length;
+                for(const w of processedWordsFromInput){
+                    const k=normalizeForCompare(w.english);
+                    if(counts.get(k)===0)return showMessage('同一单元不能新增重名词，请核对「'+escapeHtml(w.english)+'」。');
+                    counts.set(k,Math.max(0,(counts.get(k)||0)-1));
+                }
+                const removed=[...counts.values()].reduce((total,n)=>total+n,0);
                 if(removed && !window.confirm(`保存将从「${selectedSubsetName}」移除 ${removed} 个单词，可在管理页恢复。确定继续吗？`))return;
-                if(!subsetBaseline || subsetBaseline.id!==subsetId)return showMessage('缺少打开单元时的词表，请重新打开核对。');
                 const result=await callCloudFunction('manageVocabulary',{
-                    scope:libraryScope,kind:'replace',libraryId,subsetId,baseline:JSON.parse(subsetBaseline.snapshot),
+                    scope,kind:'replace',libraryId,subsetId,baseline:JSON.parse(subsetBaseline.snapshot),
                     words:processedWordsFromInput.map(({english,chinese})=>({english,chinese})),confirmedCount:removed
                 });
                 const {added,updated,deleted,skipped,after}=result;
                 if(!Array.isArray(after)||after.length!==processedWordsFromInput.length||deleted!==removed||
                     added+updated+skipped!==after.length)throw Error('回执与提交词数不符，请刷新后核对。');
-                if(selectedSubsetId!==subsetId || selectedLibraryId!==libraryId)return;
+                if(!current())return;
                 invalidateWordPool();
                 subsetBaseline={id:subsetId,snapshot:wordSnapshot(after)};
                 updateUnitSelection(subsetId,after);
@@ -14059,7 +14097,8 @@ shine#发光"></textarea>
                     (pending?'编辑框中还有新改动未保存。':''));
                 await loadSubsetsForManageMode(libraryId);
             } catch (error) {
-                if(error.message.includes('单元已被其他操作修改') && selectedSubsetId===subsetId && subsetBaseline?.id===subsetId){
+                if(!current())return;
+                if(error.message.includes('单元已被其他操作修改') && subsetBaseline?.id===subsetId){
                     const live=await loadWordsFromSubset(subsetId).catch(()=>null);
                     if(live && selectedSubsetId===subsetId && subsetBaseline?.id===subsetId)return showUnitConflict(subsetBaseline.snapshot,live);
                 }
@@ -14067,7 +14106,7 @@ shine#发光"></textarea>
                 showMessage('保存失败，'+escapeHtml(error.message));
             } finally {
                 hideLoader();
-                if (selectedSubsetId === subsetId) saveSubsetWordsButton.disabled = subsetWordsInput.readOnly;
+                if (current()) saveSubsetWordsButton.disabled = subsetWordsInput.readOnly;
                 saveSubsetWordsButton.textContent = '保存单词到子集';
             }
         });
@@ -14913,7 +14952,7 @@ shine#发光"></textarea>
             if(qiSaving || qiCreateLibrary.disabled || qiOwner!==userId)return;
             const version=++qiTargetVersion;
             const name = qiNewLibraryName.value.trim();
-            if (!name) { showMessage('请输入单词库名称。'); return; }
+            if (!name || name.length>120) { showMessage('请输入 1 至 120 个字符的单词库名称。'); return; }
             if (!userId) { showMessage('用户未认证，无法创建。'); return; }
             qiCreateLibrary.disabled=true;
             showLoader('正在创建单词库...');
@@ -14944,7 +14983,7 @@ shine#发光"></textarea>
             const version=qiTargetVersion;
             const name = qiNewSubsetName.value.trim();
             const libraryId = qiLibrarySelect.value;
-            if (!name) { showMessage('请输入子集名称。'); return; }
+            if (!name || name.length>120) { showMessage('请输入 1 至 120 个字符的子集名称。'); return; }
             if (!libraryId || libraryId === '__new__') { showMessage('请先选择一个单词库。'); return; }
             if (!userId) { showMessage('用户未认证，无法创建。'); return; }
             if(!canManageLibrary(qiLoadedLibraries.find(l=>l.id===libraryId)))return qiNotice('该词库为只读。',true);

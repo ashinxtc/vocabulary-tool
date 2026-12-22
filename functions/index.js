@@ -174,7 +174,7 @@ exports.geminiProxy = onRequest({ invoker: "public" }, (req, res) => {
 
       switch (action) {
         case 'manageVocabulary':
-          res.json({success:true,data:await manageVocabulary({db,auth,uid,data})});
+          res.json({success:true,data:await manageVocabulary({db,uid,data})});
           break;
         case 'manageProfile':
           res.json({success:true,data:await manageProfile({db,uid,data})});
@@ -211,7 +211,7 @@ exports.geminiProxy = onRequest({ invoker: "public" }, (req, res) => {
           break;
         }
         case 'importVocabulary':
-          res.json({success:true,data:await importVocabulary({db,auth,uid,data})});
+          res.json({success:true,data:await importVocabulary({db,uid,data})});
           break;
         // 保留旧版 DOCX 客户端入口。全文返回供核对，不再按匹配数量丢弃其余行。
         case "extractText": {

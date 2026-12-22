@@ -45,12 +45,20 @@ function splitRow(line) {
     return pair ? [pair[1].trim(),pair[2].trim()] : [line,null];
 }
 
-export function parseVocabularyText(text) {
+export function parseVocabularyText(text, existingEnglish = null) {
     const words = [], issues = [], sections = [], headings = [];
     let headerLine = null, section = null, firstInSection = true;
     const rows = String(text ?? '').replace(/^\uFEFF/,'').split(/\r\n?|\n/);
     rows.forEach((raw,i)=>{
         if (!raw.trim()) return;
+        // 管理页的原有词头可能带中文注释或特殊标点。只为本单元已存的原文保留旧格式。
+        const separator=raw.indexOf('#');
+        if(existingEnglish && separator>0 && existingEnglish.has(raw.slice(0,separator)) && raw.slice(separator+1).trim()){
+            words.push({english:raw.slice(0,separator),chinese:raw.slice(separator+1).trim()});
+            sections.push(section);
+            firstInSection=false;
+            return;
+        }
         let line = raw.replace(/[　 ]/g,' ').replace(/^ +| +$/g,'');
         if (/^\x60\x60\x60(?:text|txt|csv|tsv|markdown)?$/i.test(line)) return;
         if (line.startsWith('|') && line.endsWith('|')) {

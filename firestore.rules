@@ -20,6 +20,14 @@ service cloud.firestore {
     function libraryOwner(id) {
       return canManage(get(/databases/$(database)/documents/artifacts/vocabulary-29bb0/public/data/wordLibraries/$(id)).data);
     }
+    function publicName() {
+      let name = request.resource.data.name;
+      return name is string && name.size() <= 120 && name.matches('.*[^\\s　].*');
+    }
+    function activePublicLibrary(id) {
+      return id is string && id.matches('[^/]+') &&
+        get(/databases/$(database)/documents/artifacts/vocabulary-29bb0/public/data/wordLibraries/$(id)).data.get('archivedAt',null) == null;
+    }
 
     // 整单元编辑由服务端事务完成。客户端仅允许根据扫描时的原词修正标点。
     function punctuationOnly() {
@@ -92,16 +100,17 @@ service cloud.firestore {
       }
       match /wordLibraries/{id} {
         allow read: if signedIn();
-        allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
-        allow update: if canManage(resource.data) &&
+        allow create: if signedIn() && publicName() && request.resource.data.userId == request.auth.uid &&
+          request.resource.data.keys().hasOnly(['name','userId']);
+        allow update: if signedIn() && publicName() &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']);
       }
       match /wordSubsets/{id} {
         allow read: if signedIn();
-        allow create: if signedIn() && request.resource.data.userId == request.auth.uid &&
-          libraryOwner(request.resource.data.libraryId) &&
-          get(/databases/$(database)/documents/artifacts/vocabulary-29bb0/public/data/wordLibraries/$(request.resource.data.libraryId)).data.get('archivedAt',null) == null;
-        allow update: if (canManage(resource.data) || libraryOwner(resource.data.libraryId)) &&
+        allow create: if signedIn() && publicName() && request.resource.data.userId == request.auth.uid &&
+          request.resource.data.keys().hasOnly(['name','userId','libraryId']) &&
+          activePublicLibrary(request.resource.data.libraryId);
+        allow update: if signedIn() && publicName() && activePublicLibrary(resource.data.libraryId) &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']);
       }
       match /libraryWords/{id} {

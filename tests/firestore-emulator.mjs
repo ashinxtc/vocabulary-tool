@@ -299,7 +299,22 @@ try {
   await allow(updateDoc(doc(librarian,lib),{name:'管理员改名'}));
   await deny(getDoc(doc(librarian,p)));
   await deny(deleteDoc(doc(b,lib)));
-  await deny(setDoc(doc(b,subset+'2'),{userId:'deviceB',libraryId:'l',name:'Q'}));
+  await allow(updateDoc(doc(b,lib),{name:'共同教材'}));
+  await allow(updateDoc(doc(b,subset),{name:'共同单元'}));
+  await allow(setDoc(doc(b,subset+'2'),{userId:'deviceB',libraryId:'l',name:'Q'}));
+  await deny(setDoc(doc(b,subset+'3'),{userId:'deviceA',libraryId:'l',name:'Q'}));
+  await deny(setDoc(doc(b,subset+'3'),{userId:'deviceB',libraryId:'missing',name:'Q'}));
+  await deny(setDoc(doc(b,subset+'3'),{userId:'deviceB',libraryId:'l',name:'Q',removedCount:2}));
+  await deny(updateDoc(doc(b,subset),{libraryId:'missing'}));
+  for(const location of [lib,subset]){
+    await deny(updateDoc(doc(unknown,location),{name:'无登录'}));
+    await deny(updateDoc(doc(b,location),{userId:'deviceB'}));
+    await deny(updateDoc(doc(b,location),{archivedAt:serverTimestamp()}));
+    await deny(updateDoc(doc(b,location),{name:'   '}));
+    await deny(updateDoc(doc(b,location),{name:'A'.repeat(121)}));
+    assert.equal((await getDoc(doc(b,location))).data().userId,'deviceA');
+  }
+  console.log('PASS 跨账号公共词库和子集改名、新建子集，拒绝未登录、伪造归属和直接归档');
   await deny(updateDoc(doc(a,word),{chinese:'旧页面覆盖'}));
   await deny(updateDoc(doc(a,word),{normalizedFrom:'dog',english:'Dog'}));
   await deny(deleteDoc(doc(a,lib)));
@@ -318,15 +333,18 @@ try {
   console.log('PASS 共享词库读写分离、排行榜事务、服务端限额隔离');
 
   const {importVocabulary}=require('./import-vocabulary.js');
-  const submit=(data,uid='deviceA')=>importVocabulary({db:store,auth:{getUser:async id=>({customClaims:{libraryAdmin:id==='teacher'}})},uid,data});
+  const submit=(data,uid='deviceA')=>importVocabulary({db:store,uid,data});
   const existing=(await store.doc(word).get()).data();
   const append={kind:'append',requestId:randomUUID(),libraryId:'l',subsetId:'t',
       words:[{english:'CAT',chinese:'内容冲突'},{english:'dog',chinese:'狗'}]};
-  await assert.rejects(submit(append,'deviceB'),{status:403});
+  await assert.rejects(submit(append,''),{status:401});
   await assert.rejects(submit({...append,libraryId:'absent'}),{status:409});
   const applied=await submit(append);
   assert.deepEqual(applied,{libraryId:'l',added:1,skipped:1,conflicts:['CAT'],subsets:1});
   assert.deepEqual(await submit(append),applied);
+  assert.deepEqual(await submit(append,'deviceB'),{...applied,added:0,skipped:2});
+  const sharedAppend={...append,requestId:randomUUID(),subsetId:'t2',words:[{english:'moon',chinese:'月亮'}]};
+  assert.equal((await submit(sharedAppend,'deviceB')).added,1);
   await assert.rejects(submit({...append,words:[append.words[1]]}),{status:409});
   assert.equal((await submit({...append,requestId:randomUUID()},'teacher')).added,0);
   assert.deepEqual((await store.doc(word).get()).data(),existing);
@@ -386,7 +404,38 @@ try {
   assert.deepEqual((await store.doc(s).get()).data(),record);
   console.log('PASS 导入上限 150 单元 2000 词按单元、英文和释义逐项比对，超出单元上限拒绝提交');
   const {manageVocabulary}=require('./import-vocabulary.js');
-  const manage=(data,uid='deviceA')=>manageVocabulary({db:store,auth:{getUser:async id=>({customClaims:{libraryAdmin:id==='teacher'}})},uid,data});
+  const manage=(data,uid='deviceA')=>manageVocabulary({db:store,uid,data});
+  await assert.rejects(manage({...sharedAppend,kind:'restoreWords'},null),{status:401});
+  const moon=(await store.collection(pub+'/libraryWords').where('subsetId','==','t2').get()).docs[0];
+  const corrected=await manage({kind:'replace',libraryId:'l',subsetId:'t2',confirmedCount:0,
+    baseline:[[moon.id,'moon','月亮']],words:[{english:'Moon',chinese:'月亮'}]},'deviceC');
+  assert.deepEqual(corrected.after,[{id:moon.id,english:'Moon',chinese:'月亮'}]);
+  assert.deepEqual((await moon.ref.get()).data(),{...moon.data(),english:'Moon'});
+  {
+    const refs=['first','second','legacy'].map(id=>store.doc(pub+'/libraryWords/'+id));
+    const rows=[['bank','银行'],['bank','河岸'],['book（名词）','书']];
+    const words=rows.map(([english,chinese])=>({english,chinese}));
+    for(const [i,ref] of refs.entries())await ref.create({...words[i],userId:'deviceA',libraryId:'l',subsetId:'old'});
+    await store.doc(pub+'/wordSubsets/old').create({name:'旧词条',libraryId:'l',userId:'deviceA'});
+    const original=await Promise.all(refs.map(async ref=>(await ref.get()).data()));
+    const change={libraryId:'l',subsetId:'old',kind:'replace',baseline:rows.map((r,i)=>[refs[i].id,...r]),confirmedCount:0,words};
+    await assert.rejects(manage({...change,words:[...words,words[0]]},'deviceB'),{status:400});
+    await assert.rejects(manage({...change,words:[...words,{english:'cat（新）',chinese:'猫'}]},'deviceB'),{status:400});
+    await assert.rejects(manage({...change,baseline:[change.baseline[0],change.baseline[0],change.baseline[2]]},'deviceB'),{status:409});
+    const removal={...change,words:words.slice(1)};
+    await assert.rejects(manage(removal,'deviceB'),{status:409});
+    assert.deepEqual(await Promise.all(refs.map(async ref=>(await ref.get()).data())),original);
+    const saved=await manage({...removal,confirmedCount:1},'deviceB');
+    assert.deepEqual(saved.after,[{id:'second',...words[1]},{id:'legacy',...words[2]}]);
+    assert.ok((await refs[0].get()).data().removedAt);
+    const restored=await manage({kind:'restoreWords',libraryId:'l',subsetId:'old'},'deviceC');
+    assert.deepEqual([restored.added,restored.skipped],[1,0]);
+    assert.deepEqual(await Promise.all(refs.map(async ref=>(await ref.get()).data())),[{...original[0],removedAt:null},...original.slice(1)]);
+    assert.equal((await manage({...change,words:[],confirmedCount:3},'deviceB')).deleted,3);
+    assert.equal((await manage({kind:'restoreWords',libraryId:'l',subsetId:'old'},'deviceC')).added,3);
+    assert.deepEqual(await Promise.all(refs.map(async ref=>(await ref.get()).data())),original.map(w=>({...w,removedAt:null})));
+    console.log('PASS 旧单元保留中文注释、同词多义原 ID，单条与整组移除后可恢复，拒绝新重名及异常词头');
+  }
   await store.doc(pub+'/wordSubsets/punctuation-test').create({name:'标点',libraryId:'l',userId:'deviceA'});
   const normalized=pub+'/libraryWords/normalize';
   await store.doc(normalized).create({userId:'deviceA',libraryId:'l',subsetId:'punctuation-test',english:'That’s',removedAt:null});
@@ -443,8 +492,7 @@ try {
   const change={kind:'replace',libraryId:'l',subsetId:'t',confirmedCount:0,
     baseline:activeRows.docs.map(d=>[d.id,d.data().english,d.data().chinese]),
     words:[{english:'cat',chinese:'猫咪'},{english:'dog',chinese:'狗'}]};
-  await assert.rejects(manage(change,'deviceB'),{status:403});
-  const race=await Promise.allSettled([manage(change),manage({...change,words:[{english:'cat',chinese:'小猫'},change.words[1]]},'teacher')]);
+  const race=await Promise.allSettled([manage(change,'deviceB'),manage({...change,words:[{english:'cat',chinese:'小猫'},change.words[1]]},'teacher')]);
   assert.equal(race.filter(r=>r.status==='fulfilled').length,1);
   assert.deepEqual(race.filter(r=>r.status==='rejected').map(r=>r.reason.status),[409]);
   const winning=race.find(r=>r.status==='fulfilled').value.after;
@@ -637,11 +685,11 @@ try {
     const allBefore=await longRows();
     const whole={kind:'library',libraryId:longId,name:'长释义'},part={kind:'subset',libraryId:longId,subsetId:longUnit.id,name:'全部'};
     for(const item of [part,whole]){
-      await assert.rejects(manage({...item,archive:true},'deviceB'),{status:403});
-      assert.deepEqual(await manage({...item,archive:true}),{archived:true});
+      assert.deepEqual(await manage({...item,archive:true},'deviceB'),{archived:true});
+      if(item===whole)await deny(setDoc(doc(b,subset+'3'),{userId:'deviceB',libraryId:longId,name:'归档后不可新增'}));
       await assert.rejects(submit({...append,libraryId:longId,subsetId:longUnit.id,requestId:randomUUID()}),{status:409});
       assert.deepEqual(await longRows(),allBefore);
-      assert.deepEqual(await manage({...item,archive:false}),{archived:false});
+      assert.deepEqual(await manage({...item,archive:false},'deviceC'),{archived:false});
       assert.deepEqual(await longRows(),allBefore);
     }
     assert.equal(allBefore.length,2000);

@@ -226,7 +226,7 @@ test('归属不明和缺少日期的历史记录仍能核对，不会擅自归�
     assert.deepEqual(sessions,original);
 });
 
-test('词库保留只读浏览，创建者可管理，名称和文档 ID 只作为文字使用',async t=>{
+test('登录后可管理他人创建的公共词库，私有范围隔离，名称和文档 ID 只作为文字使用',async t=>{
     const {init,run,el,win}=app(t);await init();
     const name='T "><b>示例</b>';
     const key='lib" data-extra="bad';
@@ -237,13 +237,21 @@ test('词库保留只读浏览，创建者可管理，名称和文档 ID 只作�
     await run('loadLibrariesForManageMode()');
     const list=el('libraries-list');
     assert.equal(list.querySelectorAll('.library-item').length,2);
-    assert.equal(list.querySelectorAll('.delete-library-button').length,1);
+    assert.equal(list.querySelectorAll('.delete-library-button').length,2);
+    assert.equal(list.querySelectorAll('.rename-library-button').length,2);
     assert.equal(list.querySelector('b,[data-extra]'),null);
-    assert.match(list.textContent,/只读/);
-    const button=list.querySelector('.rename-library-button');
+    assert.doesNotMatch(list.textContent,/只读/);
+    assert.equal(run("canManageLibrary({name:'旧词库'})"),true);
+    assert.equal(run("canManageSubset({libraryId:'missing',userId:'device'})"),false);
+    const button=[...list.querySelectorAll('.rename-library-button')].find(b=>b.dataset.id===key);
     assert.equal(button.dataset.id,key);
     button.click();
     assert.equal(el('rename-input').value,name);
+    run("libraryAdmin=true;setLibraryScope('private')");
+    assert.equal(run("canManageLibrary({userId:'owner'})"),false);
+    assert.equal(run("canManageLibrary({userId:'device'})"),true);
+    run("setLibraryScope('public');isAuthReady=false");
+    assert.equal(run("canManageLibrary({userId:'device'})"),false);
 });
 
 test('保存子集若有未识别行或未确认删除，不提交批次',async t=>{
@@ -252,10 +260,20 @@ test('保存子集若有未识别行或未确认删除，不提交批次',async 
     let commits=0,prompts=0;
     win.where=()=>null;
     win.getDocs=async()=>({docs:[{id:'w',data:()=>({english:'tea',chinese:'茶'})}]});
-    win.writeBatch=()=>({delete:()=>{},commit:async()=>{commits++}});
+    mockCloud(win,()=>{commits++;throw Error('不应提交')});
     win.confirm=()=>{prompts++;return false};
+    el('subset-words-input').value='';
+    el('save-subset-words-button').click();await turn();
+    assert.match(el('message-dialog-text').textContent,/缺少打开单元时的词表/);
+    assert.equal(prompts,0);
+    run("subsetBaseline={id:'unit',snapshot:wordSnapshot([{id:'w',english:'tea',chinese:'茶'}])}");
     el('subset-words-input').value='tea#';
     el('save-subset-words-button').click();await turn();
+    assert.match(el('message-dialog-text').textContent,/有 1 行需要核对/);
+    assert.equal(prompts,0);
+    el('subset-words-input').value='tea#茶\nTea#茶饮';
+    el('save-subset-words-button').click();await turn();
+    assert.match(el('message-dialog-text').textContent,/不能新增重名词/);
     assert.equal(prompts,0);
     el('subset-words-input').value='';
     el('save-subset-words-button').click();await turn();

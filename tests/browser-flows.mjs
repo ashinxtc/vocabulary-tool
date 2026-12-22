@@ -495,6 +495,103 @@ export async function exerciseBrowser({open,store,auth}){
     await checkReleaseP1(open,store,auth);
     await checkReleaseP2(open,store,auth);
     await checkWorksheets(open,store,auth);
+    await checkSharedLibraries(open,store,auth);
+}
+
+async function checkSharedLibraries(open,store,auth) {
+    const {person,one}=releaseHelpers(open,store,auth);
+    const owner=await person('作者甲'), {p,uid}=await person('编辑乙');
+    await one(owner.p);
+    await until(async()=> (await history(store,owner.uid)).size===1,'原有成绩');
+    const before=await history(store,owner.uid);
+    const base=store.doc(root+'/public/data');
+    const lib=base.collection('wordLibraries').doc('shared-test');
+    const unit=base.collection('wordSubsets').doc('shared-unit');
+    const word=base.collection('libraryWords').doc('shared-word');
+    const privateLib=store.doc(root+'/privateData/'+owner.uid+'/wordLibraries/'+lib.id);
+    const original={userId:owner.uid,name:'个人资料'};
+    await privateLib.create(original);
+    await lib.create({userId:owner.uid,name:'共同教材'});
+    await unit.create({userId:owner.uid,libraryId:lib.id,name:'共同单元'});
+    await word.create({userId:owner.uid,libraryId:lib.id,subsetId:unit.id,english:'tea',chinese:'茶'});
+    await click(p,'hub-tab-library');
+    await click(p,'open-manage-modal-button');
+    const library=p.locator('#libraries-list .library-item[data-id="shared-test"]');
+    const row=p.locator('#subsets-list .modal-list-item').filter({hasText:'共同单元'});
+    const done=async expected=>{
+        await p.locator('#message-dialog-text').filter({hasText:expected}).waitFor();
+        await closeMessage(p,expected);
+    };
+    await library.locator('.rename-library-button').click();
+    await lib.update({name:'甲已更名'});
+    await fill(p,'rename-input','过期改名');await click(p,'confirm-rename');
+    await done(/词库或登录状态已变化/);
+    assert.equal((await lib.get()).data().name,'甲已更名');
+    await click(p,'modal-close-button');await click(p,'open-manage-modal-button');
+    await library.locator('.rename-library-button').click();
+    await fill(p,'rename-input','共同教材新版');await click(p,'confirm-rename');await done(/名称已更新/);
+    await library.locator('span').first().click();
+    await click(p,'toggle-new-subset');await fill(p,'new-subset-name-input','乙添加的单元');
+    await click(p,'create-subset-button');await done(/创建成功/);
+    const units=(await base.collection('wordSubsets').where('libraryId','==',lib.id).get()).docs;
+    assert.deepEqual(units.map(d=>[d.data().name,d.data().userId]).sort(),[['共同单元',owner.uid],['乙添加的单元',uid]].sort());
+    await row.locator('.rename-subset-button').click();await fill(p,'rename-input','共同单元新版');
+    await click(p,'confirm-rename-subset');await done(/名称已更新/);
+    await row.locator('span').first().click();
+    await until(async()=> (await p.locator('#subset-words-input').inputValue())==='tea#茶','读取他人词条');
+    await fill(p,'subset-words-input','tea#茶叶\npear#梨');await click(p,'save-subset-words-button');
+    await done(/新增 1 个，更新 1 个/);
+    assert.equal((await word.get()).data().chinese,'茶叶');
+    await fill(p,'subset-words-input','pear#梨');
+    p.once('dialog',dialog=>dialog.accept());
+    await click(p,'save-subset-words-button');await done(/移除 1 个/);
+    assert.ok((await word.get()).data().removedAt);
+    await click(p,'words-drawer-close');
+    await row.locator('.restore-words').click();await click(p,'confirm-delete-subset');await done(/恢复 1 词/);
+    assert.equal((await word.get()).data().removedAt,null);
+    for(const [item,kind,ref] of [[row,'subset',unit],[library,'library',lib]]){
+        for(const archived of [true,false]){
+            await item.locator('.delete-'+kind+'-button').click();
+            await click(p,'confirm-delete-'+kind);await done(archived?/归档完成/:/恢复完成/);
+            assert.equal(!!(await ref.get()).data().archivedAt,archived);
+        }
+    }
+    await click(p,'modal-close-button');
+    await click(p,'open-quick-import-button');
+    await p.locator('#qi-library-select').selectOption({label:'共同教材新版'});
+    await p.locator('#qi-subset-select').selectOption({label:'共同单元新版'});
+    await fill(p,'qi-draft','apple 苹果\ntea 原义冲突');await click(p,'qi-preview-button');
+    await click(p,'qi-save-button');await done(/新增 1 个词，保留已有 1 个词/);
+    const actual=(await base.collection('libraryWords').where('subsetId','==',unit.id).get()).docs;
+    assert.deepEqual(actual.map(d=>[d.data().english,d.data().chinese,d.data().userId]).sort(),
+        [['apple','苹果',uid],['pear','梨',uid],['tea','茶叶',owner.uid]]);
+    const second=base.collection('libraryWords').doc('second-meaning');
+    const legacy=base.collection('libraryWords').doc('legacy-note');
+    for(const [ref,english,chinese] of [[second,'tea','茶水'],[legacy,'book（名词）','书']])
+        await ref.create({userId:owner.uid,libraryId:lib.id,subsetId:unit.id,english,chinese});
+    await click(p,'open-manage-modal-button');
+    await library.locator('span').first().click();await row.locator('span').first().click();
+    const value=()=>p.locator('#subset-words-input').inputValue();
+    await until(async()=> (await value()).includes('tea#茶水'),'旧词和同词多义');
+    await fill(p,'subset-words-input',(await value()).replace('tea#茶叶','tea#茶树叶')+'\nblue#蓝色');
+    await click(p,'save-subset-words-button');await done(/新增 1 个，更新 1 个，移除 0 个，未变更 4 个/);
+    assert.equal((await word.get()).data().chinese,'茶树叶');
+    assert.equal((await second.get()).data().chinese,'茶水');
+    assert.equal((await legacy.get()).data().english,'book（名词）');
+    await fill(p,'subset-words-input',(await value()).replace('tea#茶水',''));
+    p.once('dialog',dialog=>dialog.accept());
+    await click(p,'save-subset-words-button');await done(/移除 1 个/);
+    assert.ok((await second.get()).data().removedAt);
+    await click(p,'words-drawer-close');
+    await row.locator('.restore-words').click();await click(p,'confirm-delete-subset');await done(/恢复 1 词/);
+    assert.equal((await second.get()).data().removedAt,null);
+    assert.equal((await word.get()).data().chinese,'茶树叶');
+    console.log('PASS 旧词库直接增补，带中文注释的词原样保留，同词不同义分开修改、移除和恢复');
+    for(const ref of [lib,unit,word])assert.equal((await ref.get()).data().userId,owner.uid);
+    assert.deepEqual((await privateLib.get()).data(),original);
+    assert.deepEqual(await history(store,owner.uid),before);
+    assert.equal((await history(store,uid)).size,0);
+    console.log('PASS 跨匿名账号公共词库改名、防覆盖、新建单元、编辑、追加、移除、归档与恢复，私有词库和成绩原样保留');
 }
 
 async function officeFixtures() {

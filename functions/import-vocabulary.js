@@ -19,25 +19,58 @@ function documentId(value) {
 }
 
 function libraryBase(uid,scope='public') {
+  if(typeof uid!=='string' || !uid.trim() || /[/\x00]/.test(uid) || ['.','..'].includes(uid))
+    reject('请重新登录。',401);
   if(scope==='private')return root+'/privateData/'+uid;
   if(scope==='public')return root+'/public/data';
   reject('词库范围无效。');
 }
 
+// 旧单元可能有同词不同义。优先认回未改的原行，防止改动一条时覆盖另一条的 ID。
+function matchUnitRows(words,groups) {
+  const counts=new Map();
+  const rows=words.map(row=>{
+    const english=text(row?.english,300,'英文'),chinese=text(row?.chinese,1000,'释义');
+    const k=key(english), originals=groups.get(k)||[];
+    const count=(counts.get(k)||0)+1;
+    if(!k || count>Math.max(1,originals.length))reject('同一单元不能新增重名词，请核对。');
+    counts.set(k,count);
+    return {word:{english,chinese},originals,old:null};
+  });
+  const used=new Set();
+  for(const matches of [
+    (a,b)=>a.english===b.english && a.chinese===b.chinese,
+    (a,b)=>a.english===b.english,
+    (a,b)=>a.chinese===b.chinese,
+    ()=>true
+  ]){
+    for(const row of rows){
+      if(row.old)continue;
+      const old=row.originals.find(o=>!used.has(o.ref.id) && matches(o,row.word));
+      if(old){row.old=old;used.add(old.ref.id);}
+    }
+  }
+  for(const {word:{english},old} of rows){
+    // 已存的混合语言词条可保留原文或修正释义，新写入的英文仍按正常规则校验。
+    if(english!==old?.english && (!/[a-z]/i.test(english)||english.includes('#')||/\p{Script=Han}/u.test(english)))
+      reject('英文列格式异常，请核对。');
+  }
+  return {rows,used};
+}
+
 // 整库和单元只切换归档状态。整单元编辑读写在同一事务中，删除的词保留原文。
-async function manageVocabulary({db,uid,auth,data}) {
+async function manageVocabulary({db,uid,data}) {
   const {kind,scope}=data || {};
   const base=libraryBase(uid,scope);
   const lib=db.doc(base+'/wordLibraries/'+documentId(data?.libraryId));
   const unit=kind==='library' ? null : db.doc(base+'/wordSubsets/'+documentId(data.subsetId));
   const words=db.collection(base+'/libraryWords');
-  const admin=scope!=='private' && (await auth.getUser(uid)).customClaims?.libraryAdmin===true;
   return db.runTransaction(async tx=>{
     const library=(await tx.get(lib)).data(), subset=unit?(await tx.get(unit)).data():null;
     if(!library || (unit && (!subset || subset.libraryId!==lib.id || library.archivedAt)))
       reject('目标词库或单元已变化，请重新打开。',409);
-    if(!admin && library.userId!==uid && !(kind==='subset' && subset.userId===uid))
-      reject('没有此词库的管理权限。',403);
+    if(scope==='private' && library.userId!==uid)
+      reject('没有此私有词库的管理权限。',403);
     if(kind==='library'||kind==='subset'){
       const target=subset || library;
       if(typeof data.archive!=='boolean'||data.name!==target.name)reject('名称或状态已变化，请刷新。',409);
@@ -47,22 +80,29 @@ async function manageVocabulary({db,uid,auth,data}) {
     }
     if(!['replace','restoreWords'].includes(kind)||subset.archivedAt)reject('该操作不可用。',409);
     const all=await tx.get(words.where('subsetId','==',unit.id));
-    const active=new Map(), removed=[];
+    const active=new Map(), groups=new Map(), removed=[];
     for(const d of all.docs){
       const row=d.data(), english=row.english??row.English??null, chinese=row.chinese??row.Chinese??null;
       if(row.libraryId && row.libraryId!==lib.id)reject('词条归属有冲突，请核对。',409);
       if(row.removedAt){removed.push(d);continue;}
       const k=key(english);
-      if(!k||active.has(k))reject('原单元存在空词或重名，已保留原文。',409);
-      active.set(k,{english,chinese,ref:d.ref});
+      if(!k)reject('原单元存在空词，已保留原文。',409);
+      const old={english,chinese,ref:d.ref};
+      active.set(d.id,old);
+      if(!groups.has(k))groups.set(k,[]);
+      groups.get(k).push(old);
     }
     let added=0,updated=0,deleted=0,skipped=0;
     if(kind==='restoreWords'){
-      const present=new Set(active.keys());
+      // 只允许与移除前已有的同名词共存，后来新增的同名词仍须人工核对。
+      const peers=d=>d.data().restorePeers??[];
+      removed.sort((a,b)=>peers(a).length-peers(b).length);
       for(const d of removed){
         const k=key(d.data().english??d.data().English);
-        if(!k||present.has(k)){skipped++;continue;}
-        tx.update(d.ref,{removedAt:null});added++;present.add(k);
+        const present=groups.get(k)||[];
+        if(!k || present.some(o=>!peers(d).includes(o.ref.id))){skipped++;continue;}
+        tx.update(d.ref,{removedAt:null,restorePeers:FieldValue.delete()});
+        added++;present.push({ref:d.ref});groups.set(k,present);
       }
       tx.update(unit,{removedCount:skipped});
       return {added,updated,deleted,skipped};
@@ -72,33 +112,26 @@ async function manageVocabulary({db,uid,auth,data}) {
        Buffer.byteLength(JSON.stringify(data))>6*1024*1024)reject('缺少编辑前的词表或内容过长，请分单元核对。');
     if(active.size!==baseline.length || baseline.some(row=>{
       if(!Array.isArray(row)||row.length!==3)return true;
-      const saved=active.get(key(row[1]));
-      return !saved||saved.ref.id!==row[0]||saved.english!==row[1]||saved.chinese!==row[2];
+      const saved=active.get(row[0]);
+      return !saved||saved.english!==row[1]||saved.chinese!==row[2];
     }) || new Set(baseline.map(row=>row[0])).size!==active.size)
       reject('单元已被其他操作修改。已保留本次草稿，请复制后重新打开核对。',409);
-    const incoming=new Map();
-    for(const row of data.words){
-      const english=text(row?.english,300,'英文'),chinese=text(row?.chinese,1000,'释义');
-      const k=key(english);
-      if(!/[a-z]/i.test(english)||english.includes('#')||/\p{Script=Han}/u.test(english)||incoming.has(k))
-        reject('英文列格式异常或同一单元有重名。');
-      incoming.set(k,{english,chinese});
-    }
+    const {rows,used}=matchUnitRows(data.words,groups);
     const after=[];
-    for(const [k,w] of incoming){
-      const old=active.get(k);
+    for(const {word:w,old} of rows){
       if(old){
-        if(old.chinese!==w.chinese){tx.update(old.ref,{chinese:w.chinese});updated++;}
+        if(old.english!==w.english || old.chinese!==w.chinese){tx.update(old.ref,w);updated++;}
         else skipped++;
-        after.push({id:old.ref.id,english:old.english,chinese:w.chinese});
+        after.push({id:old.ref.id,...w});
       }else{
         const ref=words.doc();
         tx.create(ref,{...w,userId:uid,libraryId:lib.id,subsetId:unit.id,createdAt:FieldValue.serverTimestamp()});
         after.push({id:ref.id,...w});added++;
       }
     }
-    for(const [k,old] of active)if(!incoming.has(k)){
-      tx.update(old.ref,{removedAt:FieldValue.serverTimestamp()});
+    for(const [id,old] of active)if(!used.has(id)){
+      const peers=groups.get(key(old.english)).map(o=>o.ref.id).filter(other=>other!==id);
+      tx.update(old.ref,{removedAt:FieldValue.serverTimestamp(),...(peers.length?{restorePeers:peers}:{})});
       deleted++;
     }
     if(deleted!==data.confirmedCount)reject('移除数量有变化，请重新确认。',409);
@@ -108,7 +141,7 @@ async function manageVocabulary({db,uid,auth,data}) {
 }
 
 // 只向已核对的目标追加，回执和内容在同一事务中。
-async function importVocabulary({db,auth,uid,data}) {
+async function importVocabulary({db,uid,data}) {
   const {requestId,kind}=data||{};
   if (typeof requestId!=='string' || !/^[\da-f-]{36}$/i.test(requestId))reject('导入标识无效。');
   if (!['create','append'].includes(kind))reject('导入操作无效。');
@@ -160,8 +193,8 @@ async function importVocabulary({db,auth,uid,data}) {
       const library=await tx.get(lib), target=await tx.get(unit);
       if(!library.exists || !target.exists || library.data().archivedAt || target.data().archivedAt || target.data().libraryId!==lib.id)
         reject('目标单元已变更，请重新选择。',409);
-      if(library.data().userId!==uid && (await auth.getUser(uid)).customClaims?.libraryAdmin!==true)
-        reject('只有词库创建者或管理员能导入。',403);
+      if(data.scope==='private' && library.data().userId!==uid)
+        reject('没有此私有词库的管理权限。',403);
       const snapshot=await tx.get(vocabulary.where('subsetId','==',unit.id));
       for(const doc of snapshot.docs){
         const word=doc.data();
