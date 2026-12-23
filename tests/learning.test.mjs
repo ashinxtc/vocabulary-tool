@@ -1,19 +1,216 @@
 import test from 'node:test';
-import {checkPracticeSize,splitPractice,joinPractice,samePractice} from '../practice-store.mjs';
+import {checkPracticeSize,splitPractice,joinPractice,samePractice,quizDraftKind,decodePracticeDraft} from '../practice-store.mjs';
 import assert from 'node:assert/strict';
 import {uniqueVocabulary,completeMeanings,sourceGroups,resolveGroups,prepareOptions,checkedSentences} from '../vocabulary-import.mjs';
 import {reviewPlan, memoryHistory, isIndependentRecall,comparePracticeDays,analysisPractice} from '../learning-data.mjs';
-import {parseVocabularyText,unsupportedFileReason,prepareWorksheet,gradeWorksheet} from '../practice-input.mjs';
+import {parseVocabularyText,unsupportedFileReason,prepareWorksheet,gradeWorksheet,normalizeWordText,typingProgress,typingSyllableStarts,
+    validAnswerList,practiceEnglish,practiceQuestion,questionMeaning,
+    typingMask,typingCounters,countTyping,typingMetrics,typingAccuracyText,typingFollowupWords,uniqueTypingWords,typingMistakes,typingDrill} from '../practice-input.mjs';
 import {createPracticeHistory} from '../practice-history.mjs';
 import { unresolvedSessions, sessionsFor, wrongSessions, buildSession, legacyNames, asHistory, masteryDates, timeMs, planMerge } from '../learning-data.mjs';
 
 const now = new Date('2026-03-09T10:00:00Z');
+
+test('跟打词义对按归一化英文和释义一起去重，保留缺失值和首次顺序',()=>{
+    const rows=[
+        {english:'bank（名词）',chinese:' 银行 '},{english:'BANK',chinese:'银行'},
+        {english:'bank',chinese:'河岸'},{english:'bank',chinese:'河岸'},
+        {english:'bank',chinese:null},{english:'bank'},{english:'flower',chinese:'花'}
+    ];
+    const before=structuredClone(rows);
+    const expected=[{english:'bank',chinese:'银行'},{english:'bank',chinese:'河岸'},
+        {english:'bank',chinese:null},{english:'flower',chinese:'花'}];
+    assert.deepEqual(uniqueTypingWords(rows),expected);
+    assert.deepEqual(typingFollowupWords([...rows.map(w=>({...w,wasCorrect:true})),
+        {english:'book',chinese:'书',wasCorrect:null}]),expected);
+    assert.deepEqual(rows,before);
+});
+
+test('跟打按键有误按绝不显示满分，实际正确率和无错遍数单独计算',()=>{
+    for(const [good,bad,text] of [[0,0,null],[0,1,'0%'],[10,2,'83%'],[4,1,'80%'],[198,1,'99%'],
+        [199,1,'99.5%'],[200,1,'99.5%'],[999,1,'99.9%'],[1999,1,'<100%'],[20000,1,'<100%'],[20000,0,'100%']]){
+        const metrics=typingMetrics({good,bad,elapsed:60000,clean:39,finished:40});
+        assert.equal(metrics.accuracy,good+bad ? 100*good/(good+bad) : null);
+        assert.equal(typingAccuracyText(metrics.accuracy,bad),text);
+        assert.equal(metrics.clean,'39/40');
+    }
+});
+
+
+test('多答案判分按题保存候选与命中词，空白、重复和原词错配的列表不沿用',()=>{
+    assert.ok(validAnswerList('big',['big','large']));
+    for(const invalid of [null,[],['small','big'],['big',' '],['big',' BIG '],['big',null]])
+        assert.equal(validAnswerList('big',invalid),false);
+    const words=[{english:'large',chinese:'大的',accepted:['big','large'],answerMode:'spelling',wasCorrect:true},
+        {english:'big',chinese:'大的',accepted:['big','large'],answerMode:'spelling',wasCorrect:false},
+        {english:'big',chinese:'大的',accepted:['different','large'],answerMode:'spelling',wasCorrect:false}];
+    const before=structuredClone(words);
+    const row=buildSession({owner:{userId:'d',profileId:'a',profileName:'甲'},details:{practiceMode:'错题当场攻坚',mode:'spelling'},
+        start:now,end:now,words});
+    assert.deepEqual([row.score,row.totalWords],[1,3]);
+    assert.deepEqual(row.sessionWords.map(w=>[w.english,w.accepted??null]),
+        [['large',['big','large']],['big',['big','large']],['big',null]]);
+    assert.notEqual(row.sessionWords[0].accepted,words[0].accepted);
+    assert.deepEqual(words,before);
+});
+
+test('旧词性只从练习答案拆分，英文括号保留，不能确认的中文注释明确提示核对',()=>{
+    const entries=[['book（名词）','书'],['book (动词)','预订'],['look up【动词】','查找'],
+        ['take (off)','脱下'],['give up（动词、名词）','放弃'],['test（核对）','测验']].map(([english,chinese])=>({english,chinese}));
+    const before=structuredClone(entries);
+    assert.deepEqual(entries.map(w=>practiceEnglish(w.english)),['book','book','look up','take (off)','give up',null]);
+    assert.equal(practiceEnglish('（名词）'),null);
+    assert.equal(practiceEnglish('school（校名）(名词)'),null);
+    const {questions,missing}=prepareWorksheet(entries);
+    assert.deepEqual(questions.map(q=>[q.chinese,q.english]),[['书','book'],['预订','book'],['查找','look up'],['脱下','take (off)'],['放弃','give up']]);
+    assert.deepEqual(missing,[{index:5,...entries[5],reason:'词头含未识别的中文注释'}]);
+    assert.ok(gradeWorksheet(questions.map(q=>({...q,response:q.english.toUpperCase()}))).every(w=>w.wasCorrect));
+    assert.deepEqual(practiceQuestion({english:'book（名词）',accepted:['book（名词）','BOOK','volume']}),
+        {english:'book',accepted:['book','volume']});
+    assert.deepEqual(entries,before);
+});
+
+test('题前遮盖完整词、同义词、短语、弯撇号和特殊符号，保留其他英文和原文',()=>{
+    const word={english:'cat',accepted:['cat','kitty'],chinese:'Cat 猫，KITTY / cat / catalog'};
+    const before=structuredClone(word);
+    assert.equal(questionMeaning(word),'____ 猫，____ / ____ / catalog');
+    assert.equal(questionMeaning({english:"that's enough",chinese:'That’s   enough 够了'}),'____ 够了');
+    assert.equal(questionMeaning({english:'a+b',chinese:'求和 A+B'}),'求和 ____');
+    assert.equal(questionMeaning({english:'get',accepted:['get','get up'],chinese:'GET UP 起床'}),'____ 起床');
+    assert.equal(questionMeaning({english:'tea',chinese:null}),'');
+    assert.deepEqual(word,before);
+});
 const date = offset => new Date(+now + offset);
 const a = {id:'pa',name:'A'};
 const b = {id:'pb',name:'B'};
 const word = (english, wasCorrect) => ({english, chinese:'义', wasCorrect, timeTakenSeconds:1});
 const row = (id, profileName, correct = false) => ({id,profileName, startTime:date(-1000),endTime:now, sessionWords:[word('cat',correct)]});
 const ids = rows => rows.map(r=>r.id);
+
+test('逐字跟打匹配每个前缀，短语空格、标点、大小写和音节点不混淆',()=>{
+    const rows=[
+        ["That’s enough","that's enough", "that's e·nough",[8]],
+        ['take  off','TAKE OFF','take-off',[]],
+        ['well‑known','well-known','well·known',[]],
+        ['beautiful','beautiful','beau*ti*ful',[4,6]],
+        ['ice cream','ice cream','wrong*term',[]],
+        ['𝔸b','𝔸b','𝔸*b',[1]]
+    ];
+    for(const [source,input,syllables,starts] of rows){
+        const target=Array.from(normalizeWordText(source));
+        assert.deepEqual(typingSyllableStarts(target,syllables),starts);
+        let raw='';
+        for(const [i,ch] of Array.from(input).entries()){
+            assert.deepEqual(typingProgress(target,raw),{count:i,state:'partial'});
+            assert.deepEqual(typingProgress(target,raw+'#'),{count:i,state:'wrong'});
+            raw+=ch;
+        }
+        assert.deepEqual(typingProgress(target,raw),{count:target.length,state:'complete'});
+    }
+    for(const char of ['错','，','。'])assert.deepEqual(typingProgress([... 'cat'],'ca'+char),{count:2,state:'ime'});
+    assert.deepEqual(typingProgress([... 'cat'],'cbt'),{count:1,state:'wrong'});
+    assert.deepEqual(typingProgress([],''),{count:0,state:'partial'});
+});
+
+test('渐进隐藏随遍次单调增加，短语、首字母、连字符、数字和单字母可见，重复计算位置相同',()=>{
+    for(const [word,final] of [['beautiful','b________'],["don't stop","d__'_ s___"],['well-known','w___-k____'],
+        ['A','A'],['a 2 B','a 2 B'],['𝔸bc','𝔸__'],['rhythm','r_____']]){
+        const letters=Array.from(word);
+        const draw=mask=>letters.map((ch,i)=>mask.has(i)?'_':ch).join('');
+        for(const repetitions of [1,2,3,5,7,50]){
+            let prior=new Set();
+            for(let pass=1;pass<=repetitions;pass++){
+                const mask=typingMask(letters,pass,repetitions);
+                assert.deepEqual(mask,typingMask(letters,pass,repetitions));
+                if(pass===1)assert.equal(draw(mask),word);
+                for(const i of prior)assert.ok(mask.has(i));
+                prior=mask;
+            }
+            assert.equal(draw(prior),repetitions===1?word:final);
+        }
+    }
+    assert.deepEqual([...typingMask([...'beautiful'],2,3)],[1,2,3,5]);
+});
+
+test('按键统计按正确新增字符计速，忽略退格、输入法和重复事件，整遍无错与最后拼对分开',()=>{
+    const counters=typingCounters(true);
+    assert.deepEqual(typingMetrics(counters),{clock:'00:00',wpm:null,accuracy:null,clean:null});
+    const target=[...'cat'];
+    for(const [prior,raw] of [[0,'ca'],[2,'ca'],[2,'c'],[1,'c拼'],[1,'ca'],[2,'cax'],[0,'cat'],[0,'cat']])
+        countTyping(counters,prior,typingProgress(target,raw));
+    assert.deepEqual([counters.good,counters.bad,counters.clean,counters.finished,counters.missed],[9,1,1,2,false]);
+    assert.deepEqual(typingMetrics({...counters,elapsed:999}),{clock:'00:00',wpm:null,accuracy:90,clean:'1/2'});
+    assert.deepEqual(typingMetrics({...counters,elapsed:6000}),{clock:'00:06',wpm:18,accuracy:90,clean:'1/2'});
+    assert.equal(typingMetrics({...counters,elapsed:75000}).clock,'01:15');
+});
+
+test('跟打计数只恢复已核对的汇总，旧草稿、字段缺失或越界都标出缺失且不改原件',()=>{
+    const valid={...typingCounters(true),elapsed:2500,good:4,bad:1,pairs:{ae:1},finished:1,clean:1,missed:true};
+    const extra={...valid,extra:'临时值'};
+    const restored=typingCounters(false,extra,1);
+    assert.deepEqual(restored,valid);
+    countTyping(restored,0,typingProgress([...'cat'],'cat'));
+    assert.deepEqual([restored.clean,restored.finished,restored.missed],[1,2,false]);
+    assert.deepEqual(extra,{...valid,extra:'临时值'});
+    for(const saved of [null,{},...Object.entries({clean:2,finished:2,bad:-1,good:null,elapsed:NaN,missed:'1',progressive:1,partial:null})
+        .map(([k,v])=>({...valid,[k]:v}))]){
+        assert.deepEqual(typingCounters(true,saved,1),{...typingCounters(false),partial:true});
+    }
+});
+
+test('跟打误按按目标和实际字母汇总，输入法、退格、标点和超长输入不虚构字母',()=>{
+    const stats=typingCounters(true);
+    for (const [word,raw] of [['cat','cS'],['CAT','cs'],['cat','cd'],['cat','ca!'],['cat','cab'],
+        ['cat','c拼'],['cat','c'],["don't",'donx'],['tea cup','teab'],['tea','teax']]) {
+        const target=Array.from(word);
+        countTyping(stats,0,typingProgress(target,raw),target,raw);
+    }
+    assert.deepEqual(typingMistakes(stats),[
+        {key:'a',count:3,hits:[{key:'s',count:2},{key:'d',count:1}]},
+        {key:'t',count:2,hits:[{key:'-',count:1},{key:'b',count:1}]}
+    ]);
+    assert.deepEqual([stats.bad,stats.other,stats.unknown],[8,3,0]);
+    assert.equal(Object.values(stats.pairs).reduce((a,b)=>a+b,0)+stats.other+stats.unknown,stats.bad);
+    assert.doesNotMatch(JSON.stringify(stats),/cat|c拼|teax|donx/i);
+    assert.equal(typingDrill(typingMistakes(stats)).join(''),'asatbtsaabtt');
+});
+
+test('易错键专项覆盖全部目标，不接收非字母为练习键，不改写原始汇总',()=>{
+    const stats=typingCounters(false);
+    const alphabet=Array.from('abcdefghijklmnopqrstuvwxyz');
+    for (const key of alphabet)countTyping(stats,0,typingProgress([key],'#'),[key],'#');
+    const before=structuredClone(stats);
+    const keys=typingDrill(typingMistakes(stats));
+    assert.deepEqual([...new Set(keys)].sort(),alphabet);
+    for (const key of alphabet) assert.equal(keys.filter(x=>x===key).length,4);
+    assert.deepEqual(stats,before);
+    assert.deepEqual(typingDrill([]),[]);
+});
+
+test('易错键草稿兼容旧版，拒绝计数不符、越界和伪造键名，保留原按键和得分统计',()=>{
+    const prev={good:5,bad:2,clean:0,finished:1,elapsed:4200,progressive:true,partial:false,missed:true};
+    for(const pairs of [undefined,[],{aa:2},{as:1},{as:-1,ad:3},{as:1.5,ad:0.5},{'<b>':2},{'aa\n':2}]){
+        const saved=pairs===undefined?prev:{...prev,pairs,unknown:0,other:0};
+        const next=typingCounters(false,saved,1);
+        assert.deepEqual(next,{...prev,pairs:{},unknown:2,other:0});
+        assert.deepEqual(typingMistakes(next),[]);
+        countTyping(next,0,typingProgress(['i'],'E'),['i'],'E');
+        assert.deepEqual(typingMistakes(next),[{key:'i',count:1,hits:[{key:'e',count:1}]}]);
+        assert.deepEqual(typingCounters(false,next,1),next);
+    }
+});
+
+test('跟打的后续练习只使用已评分的英中词义对，去除重复遍次，保留多义、同义和缺失',()=>{
+    const words=[['  Don’t','不要'],["don't",' 不要 '],['bank','银行'],['bank','河岸'],['large','大的'],['big','大的'],
+        ['owl',null],['tea','茶']].map(([english,chinese])=>({english,chinese,wasCorrect:english==='tea'?null:true,timeTakenSeconds:1}));
+    const prior=structuredClone(words);
+    const list=typingFollowupWords(words);
+    assert.deepEqual(list.map(w=>[w.english,w.chinese]),[["Don't",'不要'],['bank','银行'],['bank','河岸'],['large','大的'],['big','大的'],['owl',null]]);
+    const {questions,missing}=prepareWorksheet(list);
+    assert.deepEqual(questions.map(q=>q.accepted),[["Don't"],['bank'],['bank'],['large','big']]);
+    assert.deepEqual(missing,[{index:5,english:'owl',chinese:null}]);
+    assert.deepEqual(words,prior);
+});
 
 test('输入示例、短语、制表符和带引号的中英文两列保留原义',()=>{
   const data=parseVocabularyText('\uFEFF英文,中文\r\napple 苹果\nice cream 冰淇淋\nget up\t起床\nThat’s enough#够了\n"hello, world","你好，世界"\nrock and roll\n');
@@ -584,6 +781,68 @@ test('拒绝跨身份、跨路径、跨档案、编号错配、题面丢失及�
     assert.throws(()=>decodePracticeDraft(saved,{...owner,[field]:'other'},id),/核对/);
 });
 
+test('跟打后默写的同义答案必须属于原题，复习与旧跟打入口生成的在线试卷能安全续答',async()=>{
+    const {decodePracticeDraft}=await import('../practice-store.mjs');
+    const {id,owner,saved}=sampleDraft();
+    saved.paper.details.practiceMode='跟打后看中文拼写';
+    saved.paper.questions[0]={english:'big',chinese:'大的',accepted:['big','large']};
+    saved.steps[1].selected='large';
+    const before=structuredClone(saved);
+    const decoded=decodePracticeDraft(saved,owner,id);
+    assert.equal(decoded.items[0].english,'large');
+    assert.deepEqual(saved,before);
+    for(const selected of [null,'small','']){
+        const invalid=structuredClone(saved);
+        invalid.steps[1].selected=selected;
+        assert.throws(()=>decodePracticeDraft(invalid,owner,id),/已保留本机草稿/);
+    }
+    saved.summary.kind=saved.paper.kind='worksheet';
+    saved.paper.title='跟打试卷';
+    saved.paper.details.practiceMode='看中文写单词试卷';
+    saved.paper.questions=[saved.paper.questions[0]];
+    Object.assign(saved.summary,{total:1,answered:1,index:0});
+    saved.steps=[{...saved.steps[0],index:0,input:'',listening:false},{index:0,response:'larg'}];
+    for(const source of ['review','typing-words']){
+        saved.paper.details.source=source;
+        const result=decodePracticeDraft(saved,owner,id);
+        assert.deepEqual([result.items[0].response,result.items[0].wasCorrect,result.score],['larg',null,0]);
+    }
+    saved.paper.details.source='unknown';
+    assert.throws(()=>decodePracticeDraft(saved,owner,id),/已保留本机草稿/);
+});
+
+test('新版练习草稿要求入口显式支持，旧格式和未识别的未来格式均保留原件',()=>{
+    const {id,owner,saved}=sampleDraft();
+    saved.summary.kind=saved.paper.kind=quizDraftKind;
+    saved.paper.details.practiceMode='错题当场攻坚';
+    saved.paper.questions[0]={english:'big',chinese:'大的',accepted:['big','large']};
+    saved.steps[1].selected='large';
+    const before=structuredClone(saved);
+    assert.throws(()=>decodePracticeDraft(saved,owner,id),/已保留本机草稿/);
+    const copy=decodePracticeDraft(saved,owner,id,quizDraftKind);
+    assert.deepEqual([copy.summary.kind,copy.paper.kind,copy.items[0].english,copy.cursor.input],['quiz','quiz','large','ca']);
+    assert.deepEqual(saved,before);
+    for(const bad of [s=>s.steps[1].selected='small',s=>s.paper.questions[0].accepted=['big',' BIG '],
+        s=>s.summary.kind='quiz',s=>s.summary.kind=s.paper.kind='future']){
+        const input=structuredClone(saved);bad(input);
+        const raw=structuredClone(input);
+        assert.throws(()=>decodePracticeDraft(input,owner,id,quizDraftKind),/已保留本机草稿/);
+        assert.deepEqual(input,raw);
+    }
+});
+
+test('续练旧词头不重算已判分题，恢复后新答的题和未答题使用英文副本',()=>{
+    const {id,owner,saved}=sampleDraft();
+    for(const q of saved.paper.questions)q.english+='（名词）';
+    saved.steps[2].answerFormat=2;
+    const before=structuredClone(saved);
+    const result=decodePracticeDraft(saved,owner,id,quizDraftKind);
+    assert.deepEqual(result.items.map(w=>[w.english,w.wasCorrect]),
+        [['tea（名词）',true],['pear',true],['apple（名词）',false],['cat',null]]);
+    assert.deepEqual([result.score,result.cursor.input],[2,'ca']);
+    assert.deepEqual(saved,before);
+});
+
 test('草稿使用权按场次隔离，第二页不能同时接管，释放后可继续',async()=>{
   const {claimPracticeDraft}=await import('../practice-store.mjs');
   const keys=new Set();
@@ -664,4 +923,142 @@ test('多答案试卷分段、回执和合并核对全部候选词，不把同�
     const long='long'.repeat(65000);
     assert.throws(()=>checkPracticeSize([{english:'a',chinese:'题面',accepted:['a',long]}]),/分组/);
     assert.throws(()=>checkPracticeSize([{english:'a',chinese:'题面',accepted:['a','b'.repeat(90000)]}],35),/减少/);
+});
+
+test('复习候选仅取同一词义明确有效的列表，实际命中的第二答案也能进入复习',()=>{
+    const record=(english,chinese,accepted,wasCorrect=false,mode='spelling')=>({
+        mode,endTime:now,sessionWords:[{english,chinese,wasCorrect,...(accepted?{accepted}:{})}]
+    });
+    const list=['big','large'];
+    const original=[
+        record('big','大的',null,true,'typing-words'),record('big','大的',list),
+        record('large','大的',list,true),record('big','重大的',['big','major']),
+        record('small','小的',null),record('little','小的',null),
+        record('owl','猫头鹰',['owl','OWL']),record('pear','梨',['pair','pear']),
+        record('cat','猫',['cat','猫']),record('dog',null,['dog','hound'])
+    ];
+    const before=structuredClone(original),stats=memoryHistory(original);
+    assert.deepEqual(stats.get('big').accepted,list);
+    assert.deepEqual(stats.get('large').accepted,['large','big']);
+    for(const key of ['small','little','owl','pear','cat','dog'])assert.equal(stats.get(key).accepted??null,null);
+    const plan={allStats:[...stats.values()],pool:[]};
+    const {selected}=analysisPractice(plan.allStats,[],plan);
+    assert.deepEqual(selected.filter(w=>w.chinese==='大的').map(w=>w.accepted),[list]);
+    assert.deepEqual(selected.filter(w=>w.chinese==='小的').map(w=>w.english),['small','little']);
+    assert.deepEqual(analysisPractice([stats.get('large')],[],plan).selected[0].accepted,['large','big']);
+    selected[0].accepted.pop();
+    assert.deepEqual(stats.get('big').accepted,list);
+    assert.deepEqual(original,before);
+});
+
+test('复习题按词义匹配候选，跨日答对才解除该义，辅助练习、缺失提示和同日重测不能代替',()=>{
+    const row=(d,chinese,wasCorrect,mode='spelling')=>({mode,endTime:new Date(2026,1,d,12),
+        sessionWords:[{english:'bank',chinese,wasCorrect}]});
+    const records=[row(1,'银行',false),row(2,'河岸',false),row(2,' 河岸 ',true),row(3,'河岸',true,'typing-words'),
+        row(3,null,true),row(4,'银行',true)];
+    const before=structuredClone(records);
+    const questions=rows=>{
+        const stats=memoryHistory(rows);
+        assert.equal(stats.size,1);
+        const item=stats.get('bank');
+        item.isOverdue=true;
+        const plan=reviewPlan(stats,rows,null,now);
+        assert.equal(plan.totalPracticedWords,1);
+        assert.equal(item.totalCount,rows.length);
+        return plan.selected.map(w=>w.chinese);
+    };
+    assert.deepEqual(questions(records.slice(0,5)),['河岸','银行']);
+    assert.deepEqual(questions(records.slice().reverse()),['河岸']);
+    assert.deepEqual(questions(records.concat(row(5,'河岸',true))),['银行','河岸']);
+    assert.deepEqual(records,before);
+});
+
+test('学习视图归并明确旧词性与重复候选，熟记保护同样匹配，未知注释和英文括号独立保留',()=>{
+    const row=(day,english,chinese,accepted=null,mark=false)=>({
+        mode:mark?null:'spelling',practiceMode:mark?'标记熟记':'单词拼写',endTime:new Date(2026,1,day,12),
+        sessionWords:[{english,chinese,accepted,wasCorrect:mark}]});
+    const old=row(1,'book（名词）','书',['book（名词）','BOOK','volume【名词】']);
+    const current=row(2,'book',' 书 '), mark=row(3,'book (名词)','书',null,true);
+    const sessions=[old,current,mark,row(4,'book（待核对）','书'),row(4,'book (UK)','书'),row(5,'book【动词】','预订',['book【动词】','reserve'])];
+    const before=structuredClone(sessions);
+    const stats=memoryHistory(sessions),word=stats.get('book');
+    assert.deepEqual([...stats.keys()],['book','book（待核对）','book (uk)']);
+    assert.deepEqual([word.totalCount,word.errorCount,word.recallDays],[3,3,3]);
+    assert.deepEqual(word.prompts,[{chinese:'预订',accepted:['book','reserve']},{chinese:'书',accepted:['book','volume']}]);
+    assert.deepEqual([...masteryDates([old,current,mark])],[['book',+mark.endTime]]);
+    assert.equal(masteryDates(sessions).size,0);
+    assert.deepEqual(sessions,before);
+});
+
+test('未知词头不占自动复习和学习分析配额，统计、熟记保护、缺失清单与原始记录保持一致',()=>{
+    const entries=['aaa（难度一）','aaa（难度二）','book（名词）','take (off)',...Array.from({length:15},(_,i)=>'word'+i)];
+    const raw=[{mode:'spelling',endTime:now,sessionWords:entries.map(english=>({english,chinese:'测试',wasCorrect:false}))}];
+    const prior=structuredClone(raw),stats=memoryHistory(raw);
+    for(const stat of stats.values())Object.assign(stat,{isOverdue:true,priority:1,retentionRate:.5,decayedScore:0});
+    const before=structuredClone(stats);
+    const plan=reviewPlan(stats,raw,15,now);
+    assert.equal(plan.totalPracticedWords,entries.length);
+    assert.equal(plan.selected.length,15);
+    assert.deepEqual(plan.pool.map(w=>w.english).sort(),['book','take (off)',...entries.slice(4)].sort());
+    assert.deepEqual(plan.needsCheck.map(w=>w.english),entries.slice(0,2));
+    assert.deepEqual(plan.selected,plan.pool.slice(0,15));
+    const result=analysisPractice(plan.allStats,plan.allStats,plan);
+    assert.equal(result.selected.length,10);
+    assert.deepEqual(result.selected.map(w=>w.english),['book','take (off)',...entries.slice(4,12)]);
+    assert.deepEqual(result.needsCheck.map(w=>w.english),entries.slice(0,2));
+    assert.deepEqual(result.missing,[]);
+    assert.deepEqual(stats,before);assert.deepEqual(raw,prior);
+    stats.get(entries[0]).protectedByMark=true;
+    const filtered=analysisPractice(plan.allStats,[],plan);
+    assert.deepEqual(filtered.needsCheck.map(w=>w.english),[entries[1]]);
+});
+
+test('同义组在配额前归并，仅合并同提示和完全相同的有效候选，非拼写按原目标练习',()=>{
+    const example=(english,chinese,accepted,i)=>({english,chinese,accepted,priority:100-i,isOverdue:true,retentionRate:0.5,stage:0,errorCount:1});
+    const items=[
+        example('big',' 大的 ',['big','large','huge'],0),
+        example('large','大的',['large','HUGE','Big'],1),
+        example('huge','大的',['huge','big'],2),
+        example('great','重大的',['great','big'],3),
+        example('massive','大的',null,4),example('giant','大的',null,5),
+        ...Array.from({length:15},(_,i)=>example('term'+i,'词'+i,null,6+i))
+    ];
+    const before=structuredClone(items);
+    const stats=new Map(items.map(w=>[w.english,w]));
+    for(const mode of ['spelling','typing','flashcard','mcq']){
+        const plan=reviewPlan(stats,[],15,now,null,mode);
+        const expected=items.filter(w=>mode!=='spelling'||w.english!=='large');
+        assert.deepEqual(plan.pool.map(w=>w.english),expected.map(w=>w.english));
+        assert.deepEqual(plan.eligible.map(w=>w.english),expected.map(w=>w.english));
+        assert.deepEqual(plan.selected.map(w=>w.english),expected.slice(0,15).map(w=>w.english));
+        if(mode==='spelling')assert.deepEqual(analysisPractice(items,[],plan).selected.map(w=>w.english),expected.slice(0,10).map(w=>w.english));
+        assert.equal(plan.totalPracticedWords,items.length);
+    }
+    assert.deepEqual(items,before);
+});
+
+test('不同候选组合和中文提示互不抵消，同日有错仍待复习，听写或辅助练习不能当作拼写命中',()=>{
+    const entry=(english,chinese,accepted,ok,ago,mode='spelling')=>({mode,endTime:new Date(+now-ago*86400000),
+        sessionWords:[{english,chinese,accepted,wasCorrect:ok,answerMode:mode}]});
+    const older=entry('big','大的',['big','large'],false,3);
+    const answer=entry('large','大的',['big','large'],true,0);
+    const verify=(rows)=>{
+        const stats=memoryHistory(rows);
+        for(const stat of stats.values())Object.assign(stat,{isOverdue:true,decayedScore:0,priority:1});
+        const plan=reviewPlan(stats,rows,null,now);
+        return [plan.selected,analysisPractice(plan.allStats,[],plan).selected].map(result=>
+            result.map(w=>[w.chinese,...(w.accepted??[w.english]).slice().sort()]).sort());
+    };
+    const one=[['大的','big','large']];
+    for(const mode of ['dictation','typing-words']) {
+        const result=verify([older,entry('big','大的',['big','large'],true,0,mode)]);
+        assert.deepEqual(result,[one,one]);
+    }
+    const sameDay=entry('big','大的',['big','large'],false,0);
+    for(const rows of [[sameDay,answer],[answer,sameDay]])assert.deepEqual(verify(rows),[one,one]);
+    assert.deepEqual(verify([older,answer]),[[],[]]);
+    for(const row of [entry('big','很大的',['big','large'],false,4),entry('big','大的',['big','huge'],false,4)]){
+        const target=[[row.sessionWords[0].chinese,...row.sessionWords[0].accepted]];
+        assert.deepEqual(verify([row,older,answer]),[target,target]);
+    }
 });

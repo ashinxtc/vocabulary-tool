@@ -1,4 +1,4 @@
-import {normalizeWordText} from './practice-input.mjs';
+import {normalizeWordText} from './practice-input.mjs?v=quiz7';
 
 export const wordKey = text => typeof text==='string' ? normalizeWordText(text).toLowerCase() : '';
 const meaning = text => typeof text==='string' && text.trim() ? text.trim() : null;

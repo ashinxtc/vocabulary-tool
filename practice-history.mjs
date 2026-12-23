@@ -1,5 +1,5 @@
-import {asHistory, resolveProfile, timeMs, visibleWrong} from './learning-data.mjs';
-import {joinPractice} from './practice-store.mjs';
+import {asHistory, resolveProfile, timeMs, visibleWrong} from './learning-data.mjs?v=quiz7';
+import {joinPractice} from './practice-store.mjs?v=quiz7';
 
 // 每次订阅独享一个只读索引。合并、重试仍使用服务端原件，不能用这里的显示副本写回。
 export function createPracticeHistory() {

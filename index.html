@@ -354,12 +354,14 @@
 
         #history-notice:not([hidden]) { margin:8px 0; font-size:14px; text-align:center; overflow-wrap:anywhere; }
         #retry-history[hidden] { display:none !important; }
-        #draft-warning:not([hidden]), #practice-drafts:not([hidden]) {
+        #draft-warning:not([hidden]), #practice-drafts:not([hidden]), #clock-warning:not([hidden]) {
             margin:10px 0; padding:12px 14px; border:1px solid var(--color-border);
             border-radius:var(--radius-md); background:var(--color-surface-soft); text-align:left;
             font-size:14px; line-height:1.6; overflow-wrap:anywhere;
         }
-        #draft-warning:not([hidden]) { border-color:var(--color-error); }
+        #draft-warning:not([hidden]), #clock-warning:not([hidden]) { border-color:var(--color-error); }
+        #clock-warning button { width:auto; margin:8px 8px 0 0; padding:8px 12px; font-size:14px; }
+        #clock-warning[hidden], #clock-later[hidden] { display:none; }
         #practice-drafts small { color:var(--color-text-muted); font-size:13px; display:block; }
         #draft-list { max-height:40vh; overflow:auto; }
         #draft-list > div { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:10px 0 2px; }
@@ -494,6 +496,19 @@
         .session-words-list .incorrect { color: var(--color-error); }
         .inline-buttons { display: flex; gap: 15px; justify-content: flex-end; margin-top: 15px; }
         .inline-buttons button { width: auto; padding: 10px 20px; font-size: 15px; }
+
+        #quiz-leave {
+            box-sizing:border-box; width:min(390px,calc(100vw - 28px)); max-height:90vh;
+            margin:auto; padding:24px; border:1px solid var(--color-border);
+            border-radius:var(--radius-xl); box-shadow:var(--shadow-lg);
+            background:var(--color-surface); color:var(--color-text); text-align:left;
+        }
+        #quiz-leave::backdrop { background:rgba(22,20,28,.45); }
+        #quiz-leave h2 { font-size:20px; margin:0 0 8px; }
+        #leave-status { margin:0 0 14px; font-size:15px; line-height:1.6; }
+        #quiz-leave button { width:100%; margin:6px 0; padding:12px; font-size:15px; }
+        #leave-finish { color:var(--color-text); background:transparent; border:none; box-shadow:none; text-decoration:underline; }
+        #leave-keep[hidden] { display:none; }
 
         #message-dialog {
             position: fixed;
@@ -1228,6 +1243,237 @@
             font-weight: 500;
             color: var(--color-text);
             font-family: var(--font-cjk);
+        }
+        /* 原生输入控件留在词卡内接收实体键盘和移动输入法，字母只有一份可见的题面。 */
+        .quiz-entry { display: contents; }
+        .inline-typing {
+            --typed: #11745c;
+            --pending: #73695f;
+            --active-key: #b34023;
+            --missed-key: #b52537;
+        }
+        [data-theme="dark"] .inline-typing {
+            --typed: #55dac1;
+            --pending: #c3bab2;
+            --active-key: #ff927a;
+            --missed-key: #ff939e;
+        }
+        .container:has(> .inline-typing) #persistent-profile-display {
+            position: static;
+            width: fit-content;
+            max-width: 100%;
+            overflow-wrap: anywhere;
+            margin: -10px 0 8px;
+        }
+        .inline-typing ~ .voice-status-bar { margin: 0; }
+        .inline-typing .quiz-header { gap: 10px; }
+        .inline-typing .quiz-header-left { min-width: 0; flex-wrap: wrap; }
+        .inline-typing #progress span { white-space: nowrap; }
+        .inline-typing .quiz-header-right { flex-shrink: 0; }
+        #quiz-section:not(.inline-typing) :is(#typing-focus,#typing-pause),
+        #typing-break[hidden], #typing-drill[hidden], .typing-paused > :not(#typing-break),
+        .inline-typing.hide-meaning :is(.typing-chinese-sub,#chinese-example-sentence),
+        .inline-typing.hide-phonetic .typing-phonetic-line,
+        .inline-typing.hide-example #example-sentence-container { display: none !important; }
+        .inline-typing :is(#typing-focus,#typing-pause), #typing-reset, #typing-export, #typing-drill-back {
+            width: auto;
+            margin: 0;
+            padding: 8px 12px;
+            background: var(--color-surface);
+            color: var(--color-text);
+            border: 1px solid var(--color-border);
+            font: 600 14px/1.4 var(--font-sans);
+            box-shadow: 0 2px 0 var(--color-border);
+        }
+        .inline-typing #typing-focus[aria-pressed="true"] { background: var(--color-primary-soft); color: var(--active-key); }
+        .inline-typing[data-size="large"] { --word-size: clamp(2rem, 9.2vw, 4.2rem); }
+        .inline-typing[data-size="xl"] { --word-size: clamp(2.35rem, 11vw, 5.2rem); }
+        body:has(.inline-typing.typing-focus) { background: var(--color-surface); }
+        .container:has(> .inline-typing.typing-focus) { border-color: transparent; box-shadow: none; max-width: 1000px; }
+        .container:has(> .inline-typing.typing-focus)::before,
+        .typing-focus #quiz-combo-badge { display: none !important; }
+        .inline-typing.typing-focus:not(.typing-paused) { display: flex !important; flex-direction: column; }
+        .inline-typing.typing-focus .quiz-entry .chinese-prompt {
+            background: transparent;
+            border-color: transparent;
+            box-shadow: none;
+            padding: clamp(28px,7vh,76px) 0;
+        }
+        .typing-focus .typing-meter { order: 2; margin: clamp(20px,5vh,48px) auto 0; width: min(100%,540px); background: none; }
+        .typing-focus .quiz-header { padding-bottom: 12px; border-bottom: 1px solid var(--color-border); }
+        .typing-focus .typing-english-target { --base-size: clamp(2rem,9vw,4rem); }
+        #typing-break { max-width: 520px; margin: auto; text-align: center; }
+        #typing-break h2 { margin: 10px auto 6px; font-size: 1.45rem; }
+        #typing-break p, .typing-insights p, #typing-drill p { color: var(--color-text-muted); font-size: 14px; line-height: 1.6; margin: 8px auto; }
+        #typing-break p:empty { display: none; }
+        #typing-break #typing-pref-notice { color: var(--missed-key); }
+        .typing-preferences, .typing-keys { display: grid; grid-template-columns: 1fr 1fr; text-align: left; gap: 6px 16px; margin: 16px 0; }
+        .typing-preferences { background: var(--color-surface-soft); padding: 12px 16px; border-radius: var(--radius-md); }
+        .typing-preferences label { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 14px; margin: 0; min-width: 0; min-height: 36px; }
+        .typing-preferences select { background: var(--color-surface); border: 1px solid var(--color-border); color: var(--color-text); width: 100%; font-size: 15px; margin: 0; padding: 8px 6px; }
+        .typing-preferences input { accent-color: var(--color-primary); margin: 0; width: 18px; height: 18px; }
+        .typing-keys div { display: flex; align-items: baseline; gap: 6px; font-size: 13px; }
+        .typing-keys dt { font: 600 13px/1.5 var(--font-mono); min-width: 4.8em; color: var(--typed); }
+        .typing-keys dd { margin: 0; }
+        .typing-break-actions { display: flex; justify-content: center; gap: 12px; }
+        #typing-resume { width: auto; }
+        @media (max-width: 660px) {
+            .inline-typing .quiz-header { flex-direction: column; align-items: stretch; }
+            .inline-typing .quiz-header-left, .inline-typing .quiz-header-right { justify-content: space-between; }
+            .inline-typing .quiz-header-right button { padding-inline: 7px !important; font-size: 13px !important; }
+            .typing-preferences { padding: 10px; gap: 6px; }
+            .typing-preferences select { font-size: 16px; }
+            .typing-keys { gap: 5px; }
+            .typing-keys dt { min-width: 0; font-size: 12px; }
+        }
+        .inline-typing #dictation-mode-toggle-btn { display: none !important; }
+        .inline-typing:not(.confirm-restored) .quiz-actions { display: none; }
+        .inline-typing .quiz-entry { display: block; position: relative; }
+        .inline-typing #english-input {
+            position: absolute;
+            top: 45%;
+            left: 50%;
+            width: 1px;
+            height: 1em;
+            padding: 0;
+            margin: 0;
+            border: 0;
+            font-size: 16px;
+            opacity: 0;
+            pointer-events: none;
+        }
+        .inline-typing .chinese-prompt { cursor: text; user-select: none; margin: 20px 0 14px; }
+        .inline-typing .quiz-entry:focus-within .chinese-prompt { border-color: var(--color-primary-muted); }
+        .inline-typing .typing-prompt-box { gap: 10px; }
+        .inline-typing .typing-english-target {
+            max-width: 100%;
+            font: 600 var(--word-size,var(--base-size,clamp(1.7rem, 7.8vw, 3.4rem)))/1.45 var(--font-mono);
+            color: var(--pending);
+            letter-spacing: 0;
+            word-break: normal;
+            overflow-wrap: anywhere;
+        }
+        .typing-letter { position: relative; padding: 0 .045em; }
+        .typing-letter.done { color: var(--typed); }
+        .typing-letter.current, .typing-letter.missed {
+            color: var(--active-key);
+            background: var(--color-primary-soft);
+            border-radius: .09em;
+            box-shadow: inset 0 -.065em currentColor;
+        }
+        .typing-letter.missed { color: var(--missed-key); background: var(--color-error-soft); }
+        .typing-letter.syllable-start::before {
+            content: '';
+            position: absolute;
+            top: 56%;
+            left: -.04em;
+            width: .08em;
+            height: .08em;
+            background: var(--color-text-muted);
+            border-radius: 50%;
+        }
+        .typing-letter.space { display: inline-block; width: .76em; white-space: pre; }
+        .typing-letter.space::after {
+            content: '';
+            position: absolute;
+            inset: auto 19% 32%;
+            height: .12em;
+            border: .04em solid currentColor;
+            border-top: none;
+        }
+        .inline-typing .typing-chinese-sub, .inline-typing .typing-phonetic-line { max-width: 100%; overflow-wrap: anywhere; }
+        .inline-typing .typing-phonetic-badge { min-width: 0; }
+        .inline-typing #feedback { font-size: 15px; line-height: 1.6; color: var(--color-text-muted); margin-bottom: 12px; padding: 0; border: none; background: none; }
+        .inline-typing #feedback.incorrect { color: var(--missed-key); }
+        .inline-typing #feedback.correct { color: var(--typed); }
+        .inline-typing #speak-again-button { align-self: center; width: auto; min-width: 9em; }
+        .typing-controls { display: contents; }
+        #typing-reveal[hidden], #typing-meter[hidden] { display: none; }
+        .inline-typing .typing-controls { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; }
+        .inline-typing .typing-controls button { width: auto; }
+        .inline-typing #typing-reveal { padding-inline: 16px; }
+        .inline-typing #typing-reveal:not(:hover), #typing-sheet:not(:hover) {
+            background: var(--color-surface);
+            color: var(--color-text);
+            border: 1px solid var(--color-border);
+            box-shadow: 2px 2px 0 var(--color-border);
+        }
+        .inline-typing #typing-reveal:not([hidden]) + #speak-again-button { min-width: 0; padding-inline: 16px; }
+        .typing-meter {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0,1fr));
+            margin: 16px 0 0;
+            padding: 10px 0;
+            font: 500 12px/1.5 var(--font-sans);
+            color: var(--color-text-muted);
+            background: var(--color-surface-soft);
+            border-radius: var(--radius-md);
+            text-align: center;
+        }
+        .typing-meter > div + div { border-left: 1px solid var(--color-border); }
+        .typing-meter strong {
+            display: block;
+            font: 650 clamp(15px, 3vw, 20px)/1.4 var(--font-mono);
+            color: var(--color-text);
+            overflow-wrap: anywhere;
+        }
+        .typing-meter .typing-scope { grid-column: 1 / -1; margin: 4px 0 0; }
+        .inline-typing .typing-meter + .quiz-entry .chinese-prompt { margin-top: 12px; }
+        .typing-explainer, .typing-next-note {
+            margin: 10px 0 0;
+            color: var(--color-text-muted);
+            font: 400 13px/1.6 var(--font-sans);
+        }
+        .typing-explainer summary { cursor: pointer; color: var(--color-text); }
+        .typing-explainer p { margin: 6px 0 0; }
+        .typing-next { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .typing-next-note, #typing-sheet { grid-column: 1 / -1; }
+        .typing-next-note { margin: 0; text-align: center; font-size: 14px; }
+        .typing-next button { padding: 12px 6px; font-size: 15px; }
+        #completion-section:has(.typing-insights) #score-display { margin: 14px 0; }
+        #completion-section:has(.typing-insights) #wrong-words-list:empty { margin-top: 0; }
+        .typing-insights { max-width: 520px; margin: 16px auto; padding: 14px 0; border-block: 1px solid var(--color-border); }
+        .insights-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+        .insights-head h3 { margin: 0; font-size: 17px; color: var(--color-text); }
+        .mistake-list { max-height: 220px; overflow: auto; }
+        .mistake-list table { width: 100%; border-collapse: collapse; margin: 8px 0; color: var(--color-text); text-align: center; font-size: 14px; }
+        .mistake-list th, .mistake-list td { padding: 7px 4px; overflow-wrap: anywhere; }
+        .mistake-list thead th { background: var(--color-surface-soft); position: sticky; top: 0; color: var(--color-text-muted); font-size: 13px; white-space: nowrap; }
+        .mistake-list td:last-child { white-space: nowrap; }
+        .mistake-list kbd { display: inline-block; min-width: 2em; font: 700 15px/1.8 var(--font-mono); background: var(--color-primary-soft); border-bottom: 2px solid var(--color-primary); border-radius: 4px; }
+        #typing-weak { width: 100%; max-width: 420px; margin: 0 auto; padding: 11px; font-size: 15px; }
+        #completion-section.drilling > :not(#typing-drill), #drill-again[hidden], #drill-keys[hidden] { display: none !important; }
+        #typing-drill { outline: none; text-align: center; }
+        #typing-drill h2 { font-size: 22px; margin: 18px auto 10px; }
+        #typing-drill #drill-strip { display: flex; justify-content: center; margin: 18px 0; gap: .12em; font: 700 clamp(22px,5vw,38px)/1.45 var(--font-mono); }
+        #drill-strip span { width: 1.07em; color: var(--color-text-muted); }
+        #drill-strip .current { color: var(--color-text); background: var(--color-primary-soft); border-bottom: 3px solid var(--color-primary); }
+        #drill-strip .done { color: var(--color-secondary); }
+        #typing-drill #drill-hint { font-size: 16px; color: var(--color-text); font-weight: 700; }
+        #typing-drill #drill-hint.drill-miss { color: var(--color-error); }
+        #drill-keys { margin: 18px auto; max-width: 560px; }
+        #drill-keys > div { display: flex; justify-content: center; gap: 1%; margin: 7px auto; }
+        #drill-keys button {
+            width: 9%; margin: 0; min-width: 0; padding: 0;
+            line-height: clamp(38px,7vw,52px); font-family: var(--font-mono);
+            color: var(--color-text); background: var(--color-surface-soft);
+            border: 1px solid var(--color-border); box-shadow: 0 3px 0 var(--color-border);
+            touch-action: manipulation;
+        }
+        #drill-keys .target-key { background: var(--color-secondary); color: white; border-color: transparent; box-shadow: 0 3px 0 #167065; }
+        #typing-drill .typing-break-actions { margin-top: 20px; }
+        #drill-again { width: auto; padding-inline: 14px; }
+        @media (max-width: 420px) {
+            .typing-meter { font-size: 11px; }
+            .typing-meter strong { font-size: 14px; }
+            .typing-next button { font-size: 14px; }
+        }
+        @media (prefers-reduced-motion: no-preference) {
+            .typing-english-target.retry { animation: typing-retry .26s ease-out; }
+            @keyframes typing-retry {
+                20%, 65% { transform: translateX(-4px); }
+                40%, 85% { transform: translateX(4px); }
+            }
         }
         .flashcard-nav { display: flex; justify-content: space-between; gap: 14px; margin-top: 22px; }
         .flashcard-nav button, #flashcard-speak-button { width: 100%; }
@@ -4584,6 +4830,22 @@
             font-size: 12px;
             color: var(--color-text-muted);
         }
+        .hub-typing-mask {
+            display: flex;
+            gap: 6px 10px;
+            align-items: center;
+            flex-wrap: wrap;
+            margin: 0;
+            padding-top: 9px;
+            border-top: 1px solid var(--color-border);
+            font-size: 13px;
+            color: var(--color-text);
+            cursor: pointer;
+        }
+        .hub-typing-mask span { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; }
+        .hub-typing-mask input { width: 17px; height: 17px; margin: 0; accent-color: var(--color-primary); }
+        .hub-typing-mask small { color: var(--color-text-muted); font-size: 12px; }
+        .hub-typing-mask:has(:disabled) { color: var(--color-text-muted); cursor: default; }
         .hub-repetition-pills {
             display: flex;
             align-items: center;
@@ -5031,6 +5293,10 @@
         #review-expand[aria-expanded="true"] svg { transform: rotate(180deg); }
         #review-quick-start { background: var(--color-surface); color: var(--color-text); border: 1.5px solid var(--color-secondary); box-shadow: 2px 2px var(--color-secondary); }
         #review-quick-start[hidden], #review-details[hidden] { display: none; }
+        .review-check-list { margin-top: 8px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+        .review-check-list summary { cursor: pointer; padding-block: 5px; color: var(--color-text); font-weight: 600; }
+        .review-check-list p { margin: 4px 0; color: var(--color-text-muted); }
+        .review-check-list ul { margin: 6px 0; padding-left: 20px; max-height: 10em; overflow: auto; }
         #review-details { padding: 14px 0 4px; margin-top: 10px; border-top: 1px solid var(--color-border); }
         .review-scope-switch .review-scope-btn { width: auto; white-space: nowrap; min-height: 34px; }
         .review-scope-switch .review-scope-btn:not(.active), .review-chips-rail .review-chip-more-btn { box-shadow: none; }
@@ -5291,6 +5557,12 @@
         </div>
         <div id="identity-storage-warning" role="alert" hidden>切换前的练习尚未确认保存，请勿刷新或关闭页面，回到原身份和档案后重试。</div>
         <div id="draft-warning" role="alert" hidden></div>
+        <section id="clock-warning" hidden aria-labelledby="clock-title">
+            <strong id="clock-title">设备时间异常，练习尚未结算</strong>
+            <div id="clock-detail" role="alert"><span id="clock-time"></span><span id="clock-storage"></span>请校准设备时间后按原场次重试。</div>
+            <button type="button" id="clock-retry">重试结算</button>
+            <button type="button" id="clock-later" class="secondary" hidden>保留草稿，返回主页</button>
+        </section>
         <div id="pending-overview" role="status" hidden>
             <span id="pending-overview-text"></span>
             <button type="button" id="pending-review" class="secondary">核对待存练习</button>
@@ -5373,6 +5645,7 @@
                         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m3 6 5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
                     </button>
                 </div>
+                <div id="review-check"></div>
                 <div id="review-details" hidden></div>
             </div>
 
@@ -5491,7 +5764,7 @@
                                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
                                 </div>
                                 <div class="hub-mode-name">看词打字</div>
-                                <div class="hub-mode-desc">音标分节 · 肌肉记忆强化</div>
+                                <div class="hub-mode-desc">逐字跟打 · 拼对自动继续</div>
                             </button>
                             <button type="button" class="hub-mode-card" data-mode="flashcard">
                                 <div class="hub-mode-header">
@@ -5610,7 +5883,7 @@ shine#发光"></textarea>
                                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
                                 </div>
                                 <div class="hub-mode-name">看词打字</div>
-                                <div class="hub-mode-desc">音标分节 · 肌肉记忆强化</div>
+                                <div class="hub-mode-desc">逐字跟打 · 拼对自动继续</div>
                             </button>
                             <button type="button" class="hub-mode-card" data-mode="flashcard">
                                 <div class="hub-mode-header">
@@ -5720,7 +5993,7 @@ shine#发光"></textarea>
                                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
                                 </div>
                                 <div class="hub-mode-name">看词打字</div>
-                                <div class="hub-mode-desc">错词强化 · 肌肉记忆重复</div>
+                                <div class="hub-mode-desc">逐字跟打 · 拼对自动继续</div>
                             </button>
                             <button type="button" class="hub-mode-card" data-mode="sentence-blank">
                                 <div class="hub-mode-header">
@@ -5972,6 +6245,8 @@ shine#发光"></textarea>
                     <div id="quiz-combo-badge" class="quiz-combo-pill" style="display: none;"></div>
                 </div>
                 <div class="quiz-header-right" style="display: flex; align-items: center; gap: 8px;">
+                    <button id="typing-focus" type="button" aria-pressed="false">沉浸</button>
+                    <button id="typing-pause" type="button" aria-keyshortcuts="Escape">暂停与设置</button>
                     <button type="button" id="dictation-mode-toggle-btn" class="dictation-toggle-badge" title="切换听音盲默模式 (隐藏/显示中文释义)">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M3 18v-6a9 9 0 0 1 18 0v6"/>
@@ -5982,8 +6257,39 @@ shine#发光"></textarea>
                     <button id="back-to-menu-button" class="secondary" style="width: auto; padding: 8px 12px; font-size: 14px;">返回主页</button>
                 </div>
             </div>
-            <div id="chinese-prompt" class="chinese-prompt"></div>
-            <input type="text" id="english-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+            <section id="typing-break" hidden aria-labelledby="typing-break-title">
+                <h2 id="typing-break-title">跟打已暂停</h2>
+                <p>当前输入已保留，暂停期间不计时。偏好仅保存在本机。</p>
+                <div class="typing-preferences">
+                    <label>英文字号<select id="typing-size">
+                        <option value="normal">标准</option><option value="large">大号</option><option value="xl">特大</option>
+                    </select></label>
+                    <label>单词朗读<select id="typing-read">
+                        <option value="default">跟随主页</option><option value="each">每遍朗读</option>
+                        <option value="first">每词首遍</option><option value="manual">手动朗读</option>
+                    </select></label>
+                    <label><input type="checkbox" id="typing-meaning">中文释义</label>
+                    <label><input type="checkbox" id="typing-phonetic">音标</label>
+                    <label><input type="checkbox" id="typing-sounds">跟打音效</label>
+                    <label><input type="checkbox" id="typing-example">显示例句</label>
+                </div>
+                <p id="typing-example-note"></p>
+                <p id="typing-pref-notice" role="status"></p>
+                <dl class="typing-keys">
+                    <div><dt>Esc</dt><dd>暂停</dd></div><div><dt>Enter</dt><dd>继续</dd></div>
+                    <div><dt>Ctrl</dt><dd>重读</dd></div><div><dt>Alt + H</dt><dd>看一眼</dd></div>
+                    <div><dt>Alt + T</dt><dd>切换中文</dd></div><div><dt>Alt + M</dt><dd>切换音效</dd></div>
+                </dl>
+                <div class="typing-break-actions">
+                    <button type="button" id="typing-reset">恢复默认</button>
+                    <button type="button" id="typing-resume" aria-keyshortcuts="Enter">继续跟打</button>
+                </div>
+            </section>
+            <div id="typing-meter" class="typing-meter" hidden></div>
+            <div class="quiz-entry">
+                <div id="chinese-prompt" class="chinese-prompt"></div>
+                <input type="text" id="english-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+            </div>
             <div id="feedback"></div>
             <div id="correction-guide-container" style="display: none;"></div>
             <div id="pronunciation-feedback" class="pronunciation-feedback"></div>
@@ -5999,7 +6305,10 @@ shine#发光"></textarea>
                     <button id="check-button">检查答案</button>
                     <button id="next-button" style="display: none;">下一题</button>
                 </div>
-                <button id="speak-again-button" class="secondary">再读一次</button> 
+                <div class="typing-controls">
+                    <button id="typing-reveal" type="button" class="secondary" aria-keyshortcuts="Alt+H" hidden>看一眼</button>
+                    <button id="speak-again-button" class="secondary">再读一次</button>
+                </div>
             </div>
         </div>
 
@@ -6044,6 +6353,14 @@ shine#发光"></textarea>
             <span class="voice-status-text"></span>
         </div>
     </div>
+
+    <dialog id="quiz-leave" aria-labelledby="leave-title" aria-describedby="leave-status">
+        <h2 id="leave-title">保留本次练习进度？</h2>
+        <p id="leave-status" role="status"></p>
+        <button type="button" id="leave-keep" autofocus>保留进度，返回主页</button>
+        <button type="button" id="leave-continue" class="secondary">继续练习</button>
+        <button type="button" id="leave-finish"></button>
+    </dialog>
 
     <div id="message-dialog">
         <p id="message-dialog-text"></p>
@@ -6362,7 +6679,7 @@ shine#发光"></textarea>
 
             <div class="verify-modal-body">
                 <div class="verify-prompt-box">
-                    <div class="verify-prompt-sub">请根据中文释义在 15 秒内拼出该英文单词</div>
+                    <div class="verify-prompt-sub">请在 15 秒内拼出英文，仅标记当前词义</div>
                     <div id="verify-prompt-chinese" class="verify-prompt-chinese">“释义”</div>
                     <div class="verify-prompt-meta">
                         <span id="verify-prompt-length" class="verify-meta-pill">0 个字母</span>
@@ -6404,6 +6721,21 @@ shine#发光"></textarea>
         }
     </script>
 
+    <!-- 脚本在启动前就加载失败时保留草稿，提供手动重试，避免自动刷新循环。 -->
+    <dialog id="module-warning" aria-labelledby="module-warning-title">
+        <h2 id="module-warning-title">练习页面未能完整加载</h2>
+        <p>请检查网络后重新加载。请保留浏览器数据，以便继续未完成的练习。</p>
+        <button type="button" id="retry-modules">重新加载</button>
+    </dialog>
+    <script>
+        window.addEventListener('load', () => {
+            const warning=document.getElementById('module-warning');
+            if(!warning)return;
+            document.getElementById('retry-modules').onclick=()=>location.reload();
+            if(warning.showModal)warning.showModal();
+            else warning.setAttribute('open','');
+        },{once:true});
+    </script>
     <script type="module">
         // Firebase imports
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
@@ -6411,10 +6743,10 @@ shine#发光"></textarea>
         import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, query, where, getDocs, getDocsFromServer, getDocFromServer, getCountFromServer, getDoc, addDoc, setDoc, updateDoc, doc, onSnapshot, writeBatch, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         import {
-            sessionsFor, buildSession, profileNameKey, masteryDates, profileAttribution,
-            isDrill, timeMs, planMerge, reviewPlan,
+            sessionsFor, buildSession, profileNameKey, masteryDates, reviewWithMastery, profileAttribution,
+            isDrill, timeMs, planMerge, reviewPlan, reviewSelection, scopeReview,
             isIndependentRecall, localDay, memoryHistory, comparePracticeDays, analysisPractice
-        } from './learning-data.mjs';
+        } from './learning-data.mjs?v=quiz7';
 
         // XSS 防护：转义 HTML 特殊字符
         const escapeHtml = (str) => {
@@ -6422,12 +6754,12 @@ shine#发光"></textarea>
             return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
         };
 
-        import {createPracticeHistory} from './practice-history.mjs';
-        import {checkPracticeSize, splitPractice, joinPractice, samePractice, pendingStorage, openDraftStore, claimPracticeDraft, sameDraftOwner, validDraftId, decodePracticeDraft} from './practice-store.mjs';
-        import {readOfficeText,worksheetDocx} from './office-input.mjs';
-        import {uniqueVocabulary,completeMeanings,missingNotice,sourceGroups,resolveGroups,prepareOptions,checkedSentences} from './vocabulary-import.mjs';
-        import {mountLibraryPicker} from './library-picker.mjs';
-        import {normalizeWordText,parseVocabularyText,unsupportedFileReason,prepareWorksheet,gradeWorksheet} from './practice-input.mjs';
+        import {createPracticeHistory} from './practice-history.mjs?v=quiz7';
+        import {checkPracticeSize, splitPractice, joinPractice, samePractice, pendingStorage, openDraftStore, claimPracticeDraft, sameDraftOwner, validDraftId, decodePracticeDraft, mergeDraftTail, quizDraftKind} from './practice-store.mjs?v=quiz7';
+        import {readOfficeText,worksheetDocx} from './office-input.mjs?v=quiz7';
+        import {uniqueVocabulary,completeMeanings,missingNotice,sourceGroups,resolveGroups,prepareOptions,checkedSentences} from './vocabulary-import.mjs?v=quiz7';
+        import {mountLibraryPicker} from './library-picker.mjs?v=quiz7';
+        import {normalizeWordText,learningWordKey,learningQuestionKey,spellingGroup,uniqueSpellingQuestions,validAnswerList,practiceEnglish,practiceQuestion,questionMeaning,typingProgress,typingSyllableStarts,typingMask,typingCounters,countTyping,typingMetrics,typingAccuracyText,typingFollowupWords,uniqueTypingWords,typingMistakes,typingDrill,parseVocabularyText,unsupportedFileReason,prepareWorksheet,gradeWorksheet} from './practice-input.mjs?v=quiz7';
 
         // 用于答案比较：在归一化基础上再转小写（宽松匹配）
         const normalizeForCompare = (str) => normalizeWordText(str).toLowerCase();
@@ -6647,7 +6979,27 @@ shine#发光"></textarea>
         let isTypingPracticeActive = false, waitingForRestart = true;
         let bestTypingScores = [];
         let isTypingWithWordsMode = false;
-        let exampleSentenceCache = new Map(); 
+        let typingRound = null;
+        let typingStats = null, typingStartedAt = null;
+        const typingMeter = document.getElementById('typing-meter');
+        const typingReveal = document.getElementById('typing-reveal');
+        const typingUI = id => document.getElementById('typing-'+id);
+        const typingDefaults = {size:'normal',read:'default',focus:false,meaning:true,phonetic:true,example:true,sounds:null};
+        const typingPrefs = {...typingDefaults};
+        try {
+            const saved=JSON.parse(readPreference('typingPreferences'));
+            if (['normal','large','xl'].includes(saved?.size)) typingPrefs.size=saved.size;
+            if (['default','each','first','manual'].includes(saved?.read)) typingPrefs.read=saved.read;
+            for (const key of ['focus','meaning','phonetic','example','sounds']) {
+                if (typeof saved?.[key]==='boolean') typingPrefs[key]=saved[key];
+            }
+        } catch { /* 损坏的界面偏好不影响练习和草稿。 */ }
+        const typingSounds = () => typingPrefs.sounds ?? soundEffectsEnabled;
+        const readTypingWord = index => {
+            if (!isTypingWithWordsMode || typingPrefs.read==='default') return autoSpeakEnabled;
+            return typingPrefs.read==='each' || (typingPrefs.read==='first' && index%quizRepetitions===0);
+        };
+        const exampleSentenceCache = new Map();
         let typingSessionStats = {};
 
         // MODIFICATION START: Variables for advanced typing
@@ -6903,6 +7255,7 @@ shine#发光"></textarea>
             userId=null;
             syncCode='';
             practiceOwner=submittedSession=null;
+            typingStats=typingStartedAt=null;
             isSavingSession=false;
             setPracticeInert(false);
             ++cardRequest;
@@ -6960,7 +7313,7 @@ shine#发光"></textarea>
                 'flashcard-word','flashcard-phonetic','flashcard-pos','flashcard-chinese','mc-options-container','mc-feedback',
                 'sb-sentence','sb-hint','sb-options-container','sb-feedback','sb-completion','completion-actions',
                 'progress','mc-progress','sb-progress','flashcard-progress','wrong-words-list','score-display',
-                'message-dialog-text','settings-user-list','analysis-content','review-modal-list','verify-feedback',
+                'message-dialog-text','settings-user-list','analysis-content','review-modal-list','review-check','verify-feedback',
                 'verify-prompt-chinese','verify-prompt-length','fix-punctuation-result','current-library-name','current-subset-name'
             ])document.getElementById(id).replaceChildren();
             flashcardExampleEng.textContent=flashcardExampleChn.textContent='';
@@ -7228,8 +7581,8 @@ shine#发光"></textarea>
         };
 
         // 答对欢快音效（根据 Combo 连击数智能升级阶梯音阶）
-        const playSuccessSound = (combo = 1) => {
-            if (!soundEffectsEnabled) return;
+        const playSuccessSound = (combo = 1, enabled = soundEffectsEnabled) => {
+            if (!enabled) return;
             ensureAudioContext();
             if (!audioContext || !isAudioContextUnlocked) return;
             try {
@@ -7263,8 +7616,8 @@ shine#发光"></textarea>
         };
 
         // 答错温和音效（低沉柔和滑音，避免刺耳打击孩子自信）
-        const playGentleWrongSound = () => {
-            if (!soundEffectsEnabled) return;
+        const playGentleWrongSound = (enabled = soundEffectsEnabled) => {
+            if (!enabled) return;
             ensureAudioContext();
             if (!audioContext || !isAudioContextUnlocked) return;
             try {
@@ -7287,8 +7640,8 @@ shine#发光"></textarea>
         };
 
         // 测验完成庆祝胜利音效 (G4 -> C5 -> E5 -> G5 -> C6)
-        const playVictorySound = () => {
-            if (!soundEffectsEnabled) return;
+        const playVictorySound = (enabled = soundEffectsEnabled) => {
+            if (!enabled) return;
             ensureAudioContext();
             if (!audioContext || !isAudioContextUnlocked) return;
             try {
@@ -7769,7 +8122,7 @@ shine#发光"></textarea>
                     practiceOwner.accessLost=true;
                     showPage('setup-section');
                     stopListeningForWord();
-                    if(!submittedSession){
+                    if(!submittedSession && !isKeepingQuizDraft()){
                         const answers=currentQuizDetails.mode==='sentence-blank'?sbQuizData:words;
                         await savePracticeSessionToFirestore(answers);
                     }
@@ -8109,9 +8462,9 @@ shine#发光"></textarea>
                     session.sessionWords.forEach(word => {
                         if (word.wasCorrect === false && word.english) {
                             const ts = timeMs(session.endTime) ?? 0;
-                            const key = normalizeForCompare(word.english);
+                            const key = learningWordKey(word.english);
                             if (!map.has(key) || map.get(key).timestamp < ts) {
-                                map.set(key, { english: word.english, chinese: word.chinese, timestamp: ts });
+                                map.set(key, { english: practiceEnglish(word.english) ?? word.english, chinese: word.chinese, timestamp: ts });
                             }
                         }
                     });
@@ -8179,8 +8532,7 @@ shine#发光"></textarea>
             }
         };
 
-        const getCurrentLibraryWordSet = () => new Set(selectedLibraryWords
-            .map(w => normalizeForCompare(w.english || w.English)).filter(Boolean));
+        const getCurrentLibraryWordSet = () => reviewSelection(selectedLibraryWords);
 
         // 只记录经过速验的熟记事件，按档案读取。旧版 localStorage 保留但不跨档案合并。
         const markWordAsMastered = async (englishWord, chineseWord = '') => {
@@ -8188,13 +8540,13 @@ shine#发光"></textarea>
             if (!englishWord || !await verifyPracticeOwner(owner)) return false;
             const end = new Date();
             const record = buildSession({
-                owner, details: { practiceMode:'标记熟记', source:'mastery' },
+                owner, details: { practiceMode:'标记熟记', source:'mastery', mode:'mastery-meaning' },
                 start: new Date(verifyStartTime || end), end,
                 words:[{english:englishWord.trim(), chinese:chineseWord, wasCorrect:true}]
             });
             if (!record || !await persistSession(owner,record)) return false;
             if (currentProfileId !== owner.profileId || owner.path !== getUserDataPath()) return true;
-            showMessage(`已将 <strong>${escapeHtml(englishWord)}</strong> 标记为已熟记！已移出今日复习。`);
+            showMessage(`已熟记 <strong>${escapeHtml(englishWord)}</strong>（${escapeHtml(chineseWord || '释义未获取')}）。其他释义照常复习。`);
             if (document.getElementById('review-words-modal').style.display === 'flex') renderReviewWordsModal();
             return true;
         };
@@ -8209,7 +8561,9 @@ shine#发光"></textarea>
             isTypingWithWordsMode = false;
             const cleanWords = wordList.map(w => ({
                 english: w.english,
-                chinese: w.chinese ?? null
+                chinese: w.chinese ?? null,
+                ...(mode==='spelling' && w.chinese?.trim() && w.accepted?.length>1 &&
+                    validAnswerList(w.english,w.accepted)?{accepted:[...w.accepted]}:{})
             }));
 
             setReviewExpanded(false);
@@ -8227,7 +8581,6 @@ shine#发光"></textarea>
                 originalWords = [...words];
                 isTypingWithWordsMode = true;
                 currentQuizDetails = { practiceMode: '看词打字复习', source:'review', mode:'typing-words' };
-                preloadWordMetadata(words);
                 return startQuiz();
             } else if (mode === 'flashcard') {
                 words = cleanWords;
@@ -8242,37 +8595,33 @@ shine#发光"></textarea>
         // 构建全量练习历史记忆画像（按时序推进计算每个词的记忆阶梯与留存率）
         // 仅复用当前不可变视图的历史事实。到期、熟记保护和优先级每次按当前时间重算。
         const practiceFacts=new WeakMap();
-        const buildWordMemoryStats = (sessions, now = new Date()) => {
+        const buildWordMemoryStats = (sessions, now = new Date(), fullHistory = sessions) => {
             if (!sessions || !Array.isArray(sessions) || sessions.length === 0) {
                 return new Map();
             }
 
             let facts=practiceFacts.get(sessions);
             if(!facts){
-                facts={marks:masteryDates(sessions),stats:memoryHistory(sessions)};
+                // 旧整词标记要由完整档案中的任一新错解除，即使该义不在选词范围内。
+                facts={marks:masteryDates(fullHistory),meaningMarks:masteryDates(fullHistory,true),stats:memoryHistory(sessions)};
                 if(sessions===practiceView().rows)practiceFacts.set(sessions,facts);
             }
-            const masteredMap=facts.marks;
+            const {stats,protectedDates}=reviewWithMastery(facts.stats,sessions,facts.marks,facts.meaningMarks,now);
             const wordStats=new Map();
-            facts.stats.forEach((s,key)=>wordStats.set(key,{...s}));
+            stats.forEach((s,key)=>wordStats.set(key,{...s}));
             wordStats.forEach((stat, key) => {
-                // 用户手动标记熟记的词给予最高留存保护
-                if (masteredMap.has(key)) {
-                    const mDate = new Date(masteredMap.get(key));
-                    const daysSinceMastered = Math.max(0, (now.getTime() - mDate.getTime()) / 86400000);
-                    if (daysSinceMastered < 30) {
-                        stat.stage = 5;
-                        stat.intervalDays = 30;
-                        stat.daysSince = daysSinceMastered;
-                        stat.retentionRate = 0.98;
-                        stat.decayedScore = 0.98;
-                        stat.isOverdue = false;
-                        stat.urgency = 'ok';
-                        stat.protectedByMark=true;
-                        stat.reason = '已熟记标记';
-                        stat.priority = 0;
-                        return;
-                    }
+                if (protectedDates.has(key)) {
+                    stat.stage = 5;
+                    stat.intervalDays = 30;
+                    stat.daysSince = Math.max(0, (now.getTime() - protectedDates.get(key)) / 86400000);
+                    stat.retentionRate = 0.98;
+                    stat.decayedScore = 0.98;
+                    stat.isOverdue = false;
+                    stat.urgency = 'ok';
+                    stat.protectedByMark=true;
+                    stat.reason = '已熟记标记';
+                    stat.priority = 0;
+                    return;
                 }
 
                 const daysSince = stat.lastPracticeDate ?
@@ -8319,8 +8668,12 @@ shine#发光"></textarea>
             return wordStats;
         };
 
-        const getReviewPlan = (sessions, count, now = new Date(), filterWordSet = null) =>
-            reviewPlan(buildWordMemoryStats(sessions,now),sessions,count,now,filterWordSet);
+        const getReviewPlan = (sessions, count, now = new Date(), filterWordSet = null, mode = 'spelling') => {
+            const scope=scopeReview(sessions,filterWordSet);
+            const stats=buildWordMemoryStats(scope.sessions,now,sessions);
+            const plan=reviewPlan(stats,sessions,count,now,filterWordSet,mode);
+            return {...plan,missingMeanings:scope.missingMeanings,unmatched:scope.unmatched};
+        };
 
         // ========== 熟记速验舱 (15秒盲测门禁方案 B) 核心状态与逻辑 ==========
         let verifyTimerId = null;
@@ -8402,7 +8755,7 @@ shine#发光"></textarea>
                         <div class="verify-feedback-main">
                             <div class="verify-feedback-title">速验通关 · 熟记确认</div>
                             <div class="verify-feedback-hint">
-                                拼写完全正确！真金不怕火炼，已将 <strong>${escapeHtml(currentVerifyWord)}</strong> 标记熟记并移出今日复习。
+                                已熟记 <strong>${escapeHtml(currentVerifyWord)}</strong>（${escapeHtml(currentVerifyChinese || '释义未获取')}）。此词义暂停复习 30 天，答错后会提前恢复。
                             </div>
                         </div>
                     `;
@@ -8712,26 +9065,29 @@ shine#发光"></textarea>
                 };
             }
         };
-        setTimeout(initMasteryVerifyGateEvents, 100);
+        initMasteryVerifyGateEvents();
+
+        // 一词有多道复习题时，配额按题展示，记忆阶梯仍按词统计。
+        const reviewUnit = () => currentReviewDuePool.some(w=>w.prompts?.length>1) ? "题" : "词";
 
         // 渲染待复习词单详情弹窗
         const renderReviewWordsModal = () => {
             const modalEl = document.getElementById('review-words-modal');
             if (!modalEl) return;
-            const allDue = currentReviewDuePool;
+            const allDue = currentReviewDuePool, unit = reviewUnit();
 
             if (reviewModalBadge) {
-                reviewModalBadge.textContent = `${allDue.length} 词`;
+                reviewModalBadge.textContent = `${allDue.length} ${unit}`;
             }
             if (reviewModalQuotaNote) {
                 if (allDue.length > 15 && currentReviewQuota === 15) {
-                    reviewModalQuotaNote.textContent = `今日精选前 15 词练习，总池共 ${allDue.length} 词`;
+                    reviewModalQuotaNote.textContent = `今日精选前 15 ${unit}练习，总池共 ${allDue.length} ${unit}`;
                 } else {
-                    reviewModalQuotaNote.textContent = `包含当前待复习全部 ${allDue.length} 词`;
+                    reviewModalQuotaNote.textContent = `包含当前待复习全部 ${allDue.length} ${unit}`;
                 }
             }
             if (reviewModalFooterInfo) {
-                reviewModalFooterInfo.textContent = `待复习总数: ${allDue.length} 词 · 当前模式: ${REVIEW_MODE_CONFIG[currentReviewMode]?.label || '拼写自测'}`;
+                reviewModalFooterInfo.textContent = `待复习总数: ${allDue.length} ${unit} · 当前模式: ${REVIEW_MODE_CONFIG[currentReviewMode]?.label || '拼写自测'}`;
             }
 
             if (!reviewModalList) return;
@@ -8753,7 +9109,7 @@ shine#发光"></textarea>
             if (reviewModalStartBtn) {
                 reviewModalStartBtn.disabled = false;
                 const launchCount = currentDisplayReviewWords.length;
-                reviewModalStartBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg> 开始${REVIEW_MODE_CONFIG[currentReviewMode]?.label || '拼写'}复习 (${launchCount} 词)`;
+                reviewModalStartBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg> 开始${REVIEW_MODE_CONFIG[currentReviewMode]?.label || '拼写'}复习 (${launchCount} ${unit})`;
             }
 
             let html = '';
@@ -8832,7 +9188,28 @@ shine#发光"></textarea>
         expandReview.onclick = () => setReviewExpanded(reviewDetails.hidden);
         quickReview.onclick = () => launchReviewMode(currentReviewMode, currentDisplayReviewWords);
 
-        const bindReviewScopes = card => {
+        // 展开后列出当前档案需核对的原词头，不展示或改写原场次的其他内容。
+        const reviewCheckList = rows => !rows?.length ? '' : `
+            <details class="review-check-list">
+                <summary>${rows.length} 个词待核对，未加入本次练习</summary>
+                <p>这些英文词头含有无法识别的中文备注。请核对原词，其他词可照常练习。历史记录已保留。</p>
+                <ul>${rows.map(w=>`<li>${escapeHtml(w.english)} · ${escapeHtml(w.chinese?.trim() || '释义未获取')}</li>`).join('')}</ul>
+            </details>`;
+        const reviewModes = () => `<div class="review-modes-bar">
+            ${Object.entries(REVIEW_MODE_CONFIG).map(([mode,config])=>`
+                <button type="button" class="review-mode-pill ${currentReviewMode===mode?'active':''}" data-mode="${mode}" aria-pressed="${currentReviewMode===mode}">
+                    ${config.icon}<span>${config.label}</span>
+                </button>`).join('')}
+        </div>`;
+
+        const bindReviewControls = card => {
+            card.querySelectorAll('.review-mode-pill').forEach(btn => {
+                btn.onclick = () => {
+                    currentReviewMode = btn.dataset.mode;
+                    updateReviewCard();
+                    card.querySelector('.review-mode-pill.active')?.focus({preventScroll:true});
+                };
+            });
             card.querySelectorAll('.review-scope-btn').forEach(btn => {
                 btn.onclick = () => {
                     currentReviewScope = btn.dataset.scope;
@@ -8842,13 +9219,20 @@ shine#发光"></textarea>
         };
 
         const updateReviewSummary = (summary, note) => {
+            const missing=summary?.missingMeanings;
+            document.getElementById('review-check').innerHTML = reviewCheckList(summary?.needsCheck) +
+                (missing?.length ? `<details class="review-check-list">
+                    <summary>${missing.length} 个词的历史记录缺少释义</summary>
+                    <p>这些记录无法确认是否符合已选释义，本次已跳过。切换到全部学过词可查看原复习范围。</p>
+                    <ul>${missing.map(w=>`<li>${escapeHtml(w.english)} · 释义未获取</li>`).join('')}</ul>
+                </details>` : '');
             const count = currentDisplayReviewWords.length;
-            const due = currentReviewDuePool.length;
+            const due = currentReviewDuePool.length, unit = reviewUnit();
             const scope = currentReviewScope === 'library' ? '已选词' : '今日复习';
-            document.getElementById('review-summary-title').textContent = count ? `${scope} ${count} 词` : scope;
+            document.getElementById('review-summary-title').textContent = count ? `${scope} ${count} ${unit}` : scope;
             document.getElementById('review-summary-text').textContent = note ||
-                (due > count ? `从 ${due} 个待复习词中精选` :
-                    count ? '按记忆情况安排' : summary.totalPracticedWords ? '今天暂时没有到期词' :
+                (due > count ? (unit==='题' ? `从 ${due} 题中精选` : `从 ${due} 个待复习词中精选`) :
+                    count ? (unit==='题'?'同一个词的不同释义分题复习':'按记忆情况安排') : summary.totalPracticedWords ? '今天暂时没有到期词' :
                     currentReviewScope === 'library' ? '已选单词暂无练习记录' : '练习后安排复习');
             quickReview.hidden = !count;
             quickReview.textContent = REVIEW_MODE_CONFIG[currentReviewMode].label;
@@ -8915,11 +9299,14 @@ shine#发光"></textarea>
                 return;
             }
 
-            const summary = getReviewPlan(filteredSessions, currentReviewQuota, new Date(), libWordSet);
-            const {gapDays, allStats} = summary;
+            const summary = getReviewPlan(filteredSessions, currentReviewQuota, new Date(), libWordSet, currentReviewMode);
+            const {gapDays, allStats, eligible, needsCheck} = summary;
             currentReviewDuePool = summary.pool;
             currentDisplayReviewWords = summary.selected;
-            updateReviewSummary(summary);
+            const checkOnly = !summary.pool.length && needsCheck.length>0;
+            const emptyTitle = checkOnly ? (eligible.length ? '部分词头待核对，可用其他词加练' : '当前词头均待核对') : '今天暂时没有到期词';
+            const noMatch = !summary.totalPracticedWords && summary.unmatched;
+            updateReviewSummary(summary, noMatch ? '没有与已选释义匹配的记录' : checkOnly ? emptyTitle : '');
             const stageCounts = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
             allStats.forEach(s => {
                 if (s.stage <= 1) stageCounts[1]++;
@@ -8947,7 +9334,7 @@ shine#发光"></textarea>
                             </div>
                         </div>
                         <div class="review-goal-card">
-                            <div class="review-goal-title">${libWordSet ? '已选单词暂无练习记录' : '从第一次练习开始'}</div>
+                            <div class="review-goal-title">${noMatch ? '没有与已选释义匹配的记录' : libWordSet ? '已选单词暂无练习记录' : '从第一次练习开始'}</div>
                             <div class="review-goal-desc">练过的词会在这里安排复习。跟打、翻卡或辨析后，第二天可以试试独立拼写。</div>
                             <button type="button" class="review-scope-btn" data-scope="${libWordSet ? 'all' : 'library'}">${libWordSet ? '查看全部学过词' : '查看已选词'}</button>
                         </div>
@@ -8962,36 +9349,38 @@ shine#发光"></textarea>
                             </div>
                         </div>
                         <div class="review-goal-card">
-                            <div class="review-goal-title">今天暂时没有到期词</div>
-                            <div class="review-goal-desc">已练过 ${summary.totalPracticedWords} 个词。跟打、翻卡或辨析过的新词，明天可独立拼写自测。</div>
+                            <div class="review-goal-title">${emptyTitle}</div>
+                            <div class="review-goal-desc">已练过 ${summary.totalPracticedWords} 个词。${checkOnly ? '请展开待核对清单查看原词。' : '跟打、翻卡或辨析过的新词，明天可独立拼写自测。'}</div>
                             <div class="review-goal-stats-pill">预计留存 ${summary.averageRetention}% · 长期掌握 ${summary.masteredCount} 词</div>
-                            <div>
+                            ${checkOnly || currentReviewMode!=='spelling' ? reviewModes() : ''}
+                            ${eligible.length ? `<div>
                                 <button type="button" id="review-extra-challenge-btn" class="review-action-btn primary">
-                                    ${REVIEW_MODE_CONFIG[currentReviewMode].label} · 随机练 ${Math.min(allStats.length,10)} 词
+                                    ${REVIEW_MODE_CONFIG[currentReviewMode].label} · 随机练 ${Math.min(eligible.length,10)} 词
                                 </button>
-                            </div>
+                            </div>` : ''}
                         </div>
                     `;
-                    card.querySelector('#review-extra-challenge-btn').onclick = () => {
-                        const pool = [...allStats];
+                    const extra=card.querySelector('#review-extra-challenge-btn');
+                    if(extra)extra.onclick = () => {
+                        const pool = [...eligible];
                         shuffleArray(pool);
                         launchReviewMode(currentReviewMode, pool.slice(0,10));
                     };
                 }
-                bindReviewScopes(card);
+                bindReviewControls(card);
                 return;
             }
 
             // 计算配额裁剪
-            const totalDue = currentReviewDuePool.length;
+            const totalDue = currentReviewDuePool.length, unit = reviewUnit();
             const isQuotaActive = currentReviewQuota === 15 && totalDue > 15;
 
             // 预览 Chips (最多前 6 个)
             const chips = currentDisplayReviewWords.slice(0, 6).map(w => {
                 const dotClass = w.urgency === 'urgent' ? 'urgent' : w.urgency === 'due' ? 'due' : 'ok';
-                return `<div class="review-word-chip"><span class="review-chip-dot ${dotClass}"></span>${escapeHtml(w.english)}<span class="review-chip-stage">S${w.stage}</span></div>`;
+                return `<div class="review-word-chip"><span class="review-chip-dot ${dotClass}"></span>${escapeHtml(w.english)}${w.prompts?.length>1 ? ' · '+escapeHtml(w.chinese) : ''}<span class="review-chip-stage">S${w.stage}</span></div>`;
             }).join('');
-            const moreChip = totalDue > 6 ? `<button type="button" id="review-chips-more-btn" class="review-chip-more-btn">+${totalDue - 6} 词 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;margin-left:2px;"><polyline points="9 18 15 12 9 6"/></svg></button>` : '';
+            const moreChip = totalDue > 6 ? `<button type="button" id="review-chips-more-btn" class="review-chip-more-btn">+${totalDue - 6} ${unit} <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;margin-left:2px;"><polyline points="9 18 15 12 9 6"/></svg></button>` : '';
 
             const modeConfig = REVIEW_MODE_CONFIG[currentReviewMode] || REVIEW_MODE_CONFIG.spelling;
 
@@ -9027,7 +9416,7 @@ shine#发光"></textarea>
                         </span>
                         <div class="review-wake-text">
                             <strong>距上次练习已有 ${gapDays} 天</strong>
-                            <span>本次练习包含 ${summary.familiarCount} 个熟悉词和 ${summary.focusCount} 个重点巩固词。</span>
+                            <span>本次练习包含熟悉词 ${summary.familiarCount} ${unit}和重点巩固词 ${summary.focusCount} ${unit}。</span>
                         </div>
                     </div>
                 ` : ''}
@@ -9038,7 +9427,7 @@ shine#发光"></textarea>
                             <span class="review-hero-num">${currentDisplayReviewWords.length}</span>
                             <div class="review-hero-subtitles">
                                 <span class="review-hero-subtitles-main">${isQuotaActive ? '今日精选目标' : '今日待复习'}</span>
-                                <span class="review-hero-subtitles-tag">DAILY TARGET WORDS</span>
+                                <span class="review-hero-subtitles-tag">${unit==='词'?'DAILY TARGET WORDS':'DAILY TARGET QUESTIONS'}</span>
                             </div>
                         </div>
                         <div>
@@ -9046,7 +9435,7 @@ shine#发光"></textarea>
                                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                     <circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>
                                 </svg>
-                                ${isQuotaActive ? `总池 ${totalDue} 词 · 科学减负配额` : `待加固总池共 ${totalDue} 词`}
+                                ${isQuotaActive ? `总池 ${totalDue} ${unit} · 科学减负配额` : `待加固总池共 ${totalDue} ${unit}`}
                             </span>
                         </div>
                     </div>
@@ -9056,38 +9445,21 @@ shine#发光"></textarea>
                         ${moreChip}
                     </div>
 
-                    <div class="review-modes-bar">
-                        <button type="button" class="review-mode-pill ${currentReviewMode === 'spelling' ? 'active' : ''}" data-mode="spelling">
-                            ${REVIEW_MODE_CONFIG.spelling.icon}
-                            <span>${REVIEW_MODE_CONFIG.spelling.label}</span>
-                        </button>
-                        <button type="button" class="review-mode-pill ${currentReviewMode === 'typing' ? 'active' : ''}" data-mode="typing">
-                            ${REVIEW_MODE_CONFIG.typing.icon}
-                            <span>${REVIEW_MODE_CONFIG.typing.label}</span>
-                        </button>
-                        <button type="button" class="review-mode-pill ${currentReviewMode === 'flashcard' ? 'active' : ''}" data-mode="flashcard">
-                            ${REVIEW_MODE_CONFIG.flashcard.icon}
-                            <span>${REVIEW_MODE_CONFIG.flashcard.label}</span>
-                        </button>
-                        <button type="button" class="review-mode-pill ${currentReviewMode === 'mcq' ? 'active' : ''}" data-mode="mcq">
-                            ${REVIEW_MODE_CONFIG.mcq.icon}
-                            <span>${REVIEW_MODE_CONFIG.mcq.label}</span>
-                        </button>
-                    </div>
+                    ${reviewModes()}
 
                     <div class="review-actions-bar">
                         <button type="button" id="start-review-main-btn" class="review-action-btn primary">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
                                 <polygon points="6 3 20 12 6 21 6 3"/>
                             </svg>
-                            ${modeConfig.action} (${currentDisplayReviewWords.length} 词)
+                            ${modeConfig.action} (${currentDisplayReviewWords.length} ${unit})
                         </button>
                         ${totalDue > 15 ? `
                             <button type="button" id="toggle-review-quota-btn" class="review-action-btn secondary">
                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                                     <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
                                 </svg>
-                                ${currentReviewQuota === 15 ? `复习全部 (${totalDue} 词)` : '恢复精选 15 词'}
+                                ${currentReviewQuota === 15 ? `复习全部 (${totalDue} ${unit})` : `恢复精选 15 ${unit}`}
                             </button>
                         ` : ''}
                         <button type="button" id="open-review-list-btn" class="review-action-btn outline">
@@ -9137,21 +9509,7 @@ shine#发光"></textarea>
                     </div>
                 </div>
             `;
-            bindReviewScopes(card);
-
-            // 事件绑定：模式切换
-            card.querySelectorAll('.review-mode-pill').forEach(btn => {
-                btn.onclick = () => {
-                    currentReviewMode = btn.dataset.mode;
-                    card.querySelectorAll('.review-mode-pill').forEach(p => p.classList.toggle('active', p === btn));
-                    quickReview.textContent = REVIEW_MODE_CONFIG[currentReviewMode].label;
-                    const newConfig = REVIEW_MODE_CONFIG[currentReviewMode] || REVIEW_MODE_CONFIG.spelling;
-                    const mainBtn = document.getElementById('start-review-main-btn');
-                    if (mainBtn) {
-                        mainBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg> ${newConfig.action} (${currentDisplayReviewWords.length} 词)`;
-                    }
-                };
-            });
+            bindReviewControls(card);
 
             // 事件绑定：配额切换
             const quotaBtn = document.getElementById('toggle-review-quota-btn');
@@ -9344,6 +9702,9 @@ shine#发光"></textarea>
                 return false;
             }
             practiceOwner = owner;
+            exampleSentenceCache.clear();
+            typingStats=typingStartedAt=null;
+            clearTypingActions();
             updateAllProfileDisplays();
             submittedSession = null;
             updateContinuation();
@@ -9367,6 +9728,8 @@ shine#发光"></textarea>
             draftWarning.hidden=!message;
         };
         const takeDraft=()=>{
+            closeQuizLeave();
+            clearClockWarning();
             const draft=activeDraft;
             activeDraft=null;
             draftNotice('');
@@ -9375,6 +9738,7 @@ shine#发光"></textarea>
         const closeDraft=async(draft,remove)=>{
             if(!draft?.release)return;
             try{
+                if(draft.saving)await draft.flushing;
                 if(remove && draft.store && draft.persisted){
                     await draft.store.remove(draft.id);
                     clearTail(draft.id);
@@ -9390,7 +9754,7 @@ shine#发光"></textarea>
         // 刷新可能中断尚未提交的 IndexedDB 事务。仅在本标签页短暂保留最新游标和未提交的单题变化。
         // 键只用随机场次编号。恢复时从已核对归属的原件取题面和档案，不能据此另建场次。
         const tailKey=id=>'vocab-practice-tail:'+id;
-        const clearTail=id=>{try{sessionStorage.removeItem(tailKey(id));}catch{}};
+        const clearTail=id=>{try{sessionStorage.removeItem(tailKey(id));return true;}catch{return false;}};
         const draftRepairs=new Map();
         const recoverTail=async(store,summary,owner)=>{
             const {id}=summary;
@@ -9400,78 +9764,95 @@ shine#发光"></textarea>
             if(!raw)return summary;
             const repair=(async()=>{
                 const release=await claimPracticeDraft(navigator.locks,id);
-                if(!release)return summary;
+                // 列表扫描遇到占用时，继续前仍需重试暂存核对。
+                if(!release)throw Error('草稿正在其他标签页使用');
                 try{
                     const tail=JSON.parse(raw);
                     const saved=await store.read(id), prior=saved.summary;
                     if(!sameDraftOwner(prior?.owner,owner) || !ownProfile(owner))return summary;
-                    if(tail.revision<=prior.revision){clearTail(id);return prior;}
-                    const {revision,updatedAt,index,answered,cursor,updates}=tail;
-                    const newer={...prior,revision,updatedAt,index,answered};
-                    const merged=new Map(saved.steps.slice(1).map(row=>[row.index,row]));
-                    // 试卷允许回到已填的题目重写，按版本顺序覆盖同一题的旧输入。
-                    const missing=prior.kind==='worksheet'?updates:updates.filter(row=>!merged.has(row.index));
-                    for(const step of missing)merged.set(step.index,step);
-                    const steps=[cursor,...[...merged.values()].sort((a,b)=>a.index-b.index)];
-                    decodePracticeDraft({...saved,summary:newer,steps},owner,id);
-                    await store.save(newer,cursor,missing);
+                    const merged=mergeDraftTail(saved,tail,owner,id,quizDraftKind);
+                    if(merged)await store.save(merged.summary,merged.cursor,merged.updates);
                     clearTail(id);
-                    return newer;
+                    return merged?.summary??prior;
                 }finally{release();}
             })();
             draftRepairs.set(id,repair);
             try{return await repair;}finally{draftRepairs.delete(id);}
         };
-        const draftClock=draft=>draft.elapsed+Math.max(0,performance.now()-draft.since);
+        const draftClock=draft=>draft.elapsed+Math.max(0,(draft.pausedAt??performance.now())-draft.since);
         const draftFailure=draft=>{
             draft.failed=true;
-            if(activeDraft===draft)draftNotice('本机未能保存最新进度，请勿刷新或关闭页面。可继续练习并正常结算。');
+            if(activeDraft!==draft)return;
+            draftNotice('本机未能保存最新进度，请勿刷新或关闭页面。'+(clockWarning.hidden?'可继续练习并正常结算。':''));
+            if(!clockWarning.hidden)showClockStorage();
         };
         const draftPosition=kind=>kind==='cards'?currentFlashcardIndex:kind==='mcq'?currentMcQuizIndex:
             kind==='sentence'?sbCurrentIndex:kind==='worksheet'?worksheet.index:currentWordIndex;
         const draftItems=kind=>kind==='sentence'?sbQuizData:words;
+        // 同一场次最多一个写事务。等待期间只合并游标，每题保留最后一次未确认的变化。
+        const flushDraft=async d=>{
+            d.saving=true;
+            while(d.nextSave){
+                const {summary,cursor,paper}=d.nextSave;
+                d.nextSave=null;
+                const updates=[...d.writing.values()];
+                try{
+                    await d.store.save(summary,cursor,updates,paper);
+                    d.persisted=true;
+                    d.confirmed=summary;
+                    for(const step of updates)if(d.writing.get(step.index)===step)d.writing.delete(step.index);
+                    if(d.failed && activeDraft===d)draftNotice('');
+                    d.failed=false;
+                    if(!d.nextSave && d.hasTail && clearTail(d.id))d.hasTail=false;
+                }catch{
+                    // 未提交的题留在 writing 和本页暂存中，下次写入必须一并提交。
+                    draftFailure(d);
+                }
+            }
+            d.saving=false;
+            if(d===activeDraft && !clockWarning.hidden)showClockStorage();
+        };
         const checkpoint=(includeStep=false,paper=null)=>{
             const d=activeDraft;
-            if(!d?.store || d.failed || d.owner!==practiceOwner || submittedSession)return;
+            if(!d?.store || (!paper && !d.persisted) || d.owner!==practiceOwner || submittedSession)return;
+            // 试卷写入出错后，离开事件不能替用户提交准备放弃的更改。
+            if(d.failed && d.kind==='worksheet' && !includeStep)return;
             const {id,kind,owner}=d, index=draftPosition(kind), items=draftItems(kind);
             const item=items[index];
             if(!item || items.length!==d.total)return;
             const graded=typeof item.wasCorrect==='boolean', quiz=kind==='quiz';
             const revision=++d.revision;
-            const summary={id,kind,index,revision,total:d.total,owner:{...owner},updatedAt:Date.now(),
+            d.writer??=crypto.randomUUID();
+            const summary={id,kind:d.storedKind,index,revision,writer:d.writer,total:d.total,owner:{...owner},updatedAt:Date.now(),
                 answered:kind==='worksheet'?worksheet.filled:kind==='cards'?0:index+Number(graded),label:currentQuizDetails.practiceMode};
             const cursor={index,revision,elapsed:draftClock(d),
-                questionMs:paper || graded || kind==='cards' || kind==='worksheet'?0:Math.max(0,performance.now()-wordStartTime),
-                input:quiz && !paper?englishInput.value:'',correcting:quiz && isCorrectionTyping,
+                questionMs:paper || graded || kind==='cards' || kind==='worksheet'?0:Math.max(0,(d.pausedAt??performance.now())-wordStartTime),
+                input:quiz && !paper?(typingRound?.input ?? englishInput.value):'',correcting:quiz && isCorrectionTyping,
+                ...(quiz && isTypingWithWordsMode && typingStats ? {typingStats:typingSnapshot()} : {}),
                 listening:isListeningDictationMode};
             let step=null;
             if(includeStep && kind==='worksheet')step={index,response:item.response};
             if(includeStep && graded)step={index,wasCorrect:item.wasCorrect,timeTakenSeconds:item.timeTakenSeconds,
-                answerMode:item.answerMode??null,selected:item.selected??null};
+                answerMode:item.answerMode??null,selected:item.selected??null,...(quiz?{answerFormat:2}:{})};
             if(includeStep && kind==='cards' && item.flashcardData)step={index,card:item.flashcardData};
             d.writing??=new Map();
-            if(step)d.writing.set(revision,step);
+            if(step)d.writing.set(index,step);
             if(!paper){
                 try{
                     sessionStorage.setItem(tailKey(id),JSON.stringify({revision,index,updatedAt:summary.updatedAt,
+                        writer:d.writer,baseRevision:d.confirmed.revision,baseWriter:d.confirmed.writer??null,
                         answered:summary.answered,cursor,updates:[...d.writing.values()]}));
-                    d.buffered=true;
+                    d.hasTail=d.buffered=true;
                 }catch{d.buffered=false;}
             }
-            d.saving=true;
-            return d.store.save(summary,cursor,step?[step]:[],paper).then(()=>{
-                if(paper)d.persisted=true;
-                d.writing.delete(revision);
-                if(revision===d.revision){
-                    d.saving=false;
-                    if(!d.failed)clearTail(id);
-                }
-            }).catch(()=>draftFailure(d));
+            d.nextSave={summary,cursor,paper};
+            if(!d.saving)d.flushing=flushDraft(d);
+            return d.flushing;
         };
         const startDraft=async kind=>{
             const owner=practiceOwner;
             const list=draftItems(kind);
-            const d=activeDraft={owner,id:crypto.randomUUID(),kind,total:list.length,
+            const d=activeDraft={owner,id:crypto.randomUUID(),kind,storedKind:kind==='quiz'?quizDraftKind:kind,total:list.length,
                 since:performance.now(),elapsed:0,revision:0};
             ++draftScan;
             draftPanel.hidden=true;
@@ -9489,12 +9870,13 @@ shine#发光"></textarea>
                 const questions=list.map(w=>{
                     const q={english:w.english,chinese:w.chinese??null};
                     if(kind==='mcq')q.mcOptions=w.mcOptions;
-                    if(kind==='worksheet')q.accepted=w.accepted;
+                    if(kind==='worksheet' || (kind==='quiz' && !isTypingWithWordsMode && w.accepted?.length>1))
+                        q.accepted=[...w.accepted];
                     if(kind==='sentence'){q.sentence=w.sentence;q.options=w.options;}
                     return q;
                 });
                 d.store=store;
-                await checkpoint(false,{id:d.id,owner:{...owner},kind,questions,startedAt:+quizStartTime,
+                await checkpoint(false,{id:d.id,owner:{...owner},kind:d.storedKind,questions,startedAt:+quizStartTime,
                     details:{...currentQuizDetails},typing:kind==='quiz' && isTypingWithWordsMode,
                     repetitions:kind==='quiz'?quizRepetitions:1,...(kind==='worksheet'?{title:worksheet.title}:{})});
             }catch{draftFailure(d);}
@@ -9525,9 +9907,13 @@ shine#发光"></textarea>
                 const queued=pendingOwners();
                 for(const rowInfo of rows.sort((a,b)=>b.updatedAt-a.updatedAt)){
                     if(!sameDraftOwner(rowInfo.owner,owner) || queued.has(rowInfo.id))continue;
-                    let summary=rowInfo;
+                    let summary=rowInfo, repairNeeded=false;
                     try{summary=await recoverTail(store,rowInfo,owner);}
-                    catch{if(current())draftNotice('最新进度未能核对，列表中保留上次保存的进度。');}
+                    catch(error){
+                        repairNeeded=true;
+                        if(current())draftNotice(error?.code==='draft-conflict'?error.message:
+                            '最新进度未能核对，继续练习时会再次检查设备时间和暂存内容。');
+                    }
                     if(!current())return;
                     const row=document.createElement('div'), info=document.createElement('span');
                     const title=document.createElement('strong'), time=document.createElement('small');
@@ -9548,7 +9934,7 @@ shine#发光"></textarea>
                         action.onclick=()=>{
                             if(!current() || openingDraft)return;
                             const proceed=()=>{
-                                if(current())void openDraft(summary,owner,discard);
+                                if(current())void openDraft(summary,owner,discard,repairNeeded);
                                 else showMessage('档案或进度已变化，请重新核对。');
                             };
                             if(!discard)return proceed();
@@ -9568,7 +9954,7 @@ shine#发光"></textarea>
                 if(current())draftNotice('本机练习进度未获取，请检查浏览器存储权限。');
             }
         };
-        const openDraft=async(summary,owner,discard)=>{
+        const openDraft=async(summary,owner,discard,repairNeeded)=>{
             if(openingDraft || practiceOwner || switchingSpace || !ownProfile(owner))return;
             const {id}=summary, generation=spaceGeneration;
             const current=()=>generation===spaceGeneration && ownProfile(owner) && !switchingSpace && !practiceOwner;
@@ -9578,6 +9964,11 @@ shine#发光"></textarea>
             try{
                 if(!await verifyPracticeOwner(owner) || !current())return;
                 showLoader('正在核对本机进度…');
+                // 列表加载时若时钟仍未校准，最新输入可能只在本标签页。先复核，不能用旧快照覆盖。
+                if(repairNeeded && !discard){
+                    summary=await recoverTail(await draftStore(),summary,owner);
+                    if(!current())return;
+                }
                 release=await claimPracticeDraft(navigator.locks,id);
                 if(!current())return;
                 if(!release)return showMessage('这场练习正在其他标签页使用，请回到原页面操作。');
@@ -9602,11 +9993,13 @@ shine#发光"></textarea>
                 if(!current())return;
                 if(remote.metadata?.fromCache || remote.metadata?.hasPendingWrites)throw Error('保存状态未确认');
                 if(remote.exists())return showMessage('已有同编号的练习记录，已停止恢复。请核对后再放弃草稿。');
-                const decoded=decodePracticeDraft(saved,owner,id);
+                if(Number.isSafeInteger(saved.paper?.startedAt) && saved.paper.startedAt>Date.now())
+                    return showMessage('设备时间早于练习开始时间。已保留本机草稿，请校准时间后重新选择继续练习。');
+                const decoded=decodePracticeDraft(saved,owner,id,quizDraftKind);
                 if(!await verifyPracticeOwner(owner) || !current())return;
                 if(!beginSession(owner,decoded.items))return;
-                const d=activeDraft={owner,id,kind:decoded.paper.kind,store,release,total:summary.total,
-                    revision:summary.revision,elapsed:decoded.cursor.elapsed,since:performance.now(),persisted:true,resumed:true};
+                const d=activeDraft={owner,id,kind:decoded.paper.kind,storedKind:summary.kind,store,release,total:summary.total,
+                    revision:summary.revision,confirmed:summary,elapsed:decoded.cursor.elapsed,since:performance.now(),persisted:true,resumed:true};
                 release=null;
                 try{resumeDraftView(decoded);}
                 catch(error){
@@ -9615,8 +10008,9 @@ shine#发光"></textarea>
                     if(practiceOwner===owner)goBackToMainMenu();
                     throw error;
                 }
-            }catch{
-                if(current())showMessage('未能核对这份进度，已保留本机草稿。请检查网络、档案或存储权限。');
+            }catch(error){
+                if(current())showMessage(error?.code==='draft-conflict'?escapeHtml(error.message):
+                    '未能核对这份进度，已保留本机草稿。请检查设备时间、网络、档案或存储权限。');
             }finally{
                 release?.();
                 openingDraft=false;
@@ -9640,6 +10034,8 @@ shine#发光"></textarea>
             updateQuizComboBadge(combo);
             isTypingWithWordsMode=paper.typing;
             quizRepetitions=paper.repetitions;
+            typingStats=paper.typing ? typingCounters(false,cursor.typingStats ?? null,summary.answered) : null;
+            typingStartedAt=null;
             isListeningDictationMode=cursor.listening;
             autoSpeakEnabled=autoSpeakCheckbox.checked || (kind==='quiz' && cursor.listening);
             googleTranslateTtsEnabled=googleTtsCheckbox.checked;
@@ -9683,6 +10079,10 @@ shine#发光"></textarea>
         };
         const restoreQuizInput=(word,cursor)=>{
             englishInput.value=cursor.input;
+            if(typingRound){
+                restoreTypingInput(typingRound,cursor.input);
+                return;
+            }
             if(word.wasCorrect===null)return;
             checkButton.style.display='none';
             feedback.textContent=word.wasCorrect?'正确！':'拼写有误，已计入错题。';
@@ -9733,8 +10133,10 @@ shine#发光"></textarea>
             const panel = document.getElementById('pending-practice');
             panel.hidden = !jobs.length;
             const busy = jobs.some(job=>job.busy);
+            const conflicts=jobs.filter(job=>job.conflict).length;
             document.getElementById('pending-practice-text').textContent = !jobs.length ? '' :
                 (busy ? '练习记录保存中…' : `有 ${jobs.length} 场练习尚未确认保存。`) +
+                (conflicts ? '其中 '+conflicts+' 场与已有记录冲突，已保留原件。' : '') +
                 (jobs.some(job=>!job.local && !job.busy) ? '本机存储不可用，请勿关闭或刷新页面。' : '');
             document.getElementById('retry-practice').disabled = busy || switchingSpace;
         };
@@ -9786,6 +10188,10 @@ shine#发光"></textarea>
             }
         };
         document.addEventListener('visibilitychange',()=>{
+            if(liveTyping(typingRound)){
+                if(document.hidden)pauseTypingClock();
+                else startTypingClock();
+            }
             if(document.hidden)checkpoint();
             if(!document.hidden && isAuthReady)void restorePendingPractice();
         });
@@ -9857,13 +10263,14 @@ shine#发光"></textarea>
         };
         document.getElementById('pending-review').onclick=reviewPending;
         const practicePartRef=(owner,part)=>doc(db,owner.path+'/practiceSessions',part.id);
+        class PracticeConflict extends Error {}
         const practiceConfirmed=async ({id,owner,record},parts=splitPractice(id,record))=>{
             const saved=await Promise.all(parts.map(part=>getDocFromServer(practicePartRef(owner,part))));
             if(saved.some(s=>s.metadata.fromCache || s.metadata.hasPendingWrites))throw Error('正在等待服务器确认');
             if(!saved.some(s=>s.exists()))return false;
             const {sessions,incomplete}=joinPractice(saved.filter(s=>s.exists()).map(s=>({...s.data(),id:s.id})));
             if(incomplete.length || sessions.length!==1 || sessions[0].id!==id || !samePractice(record,sessions[0]))
-                throw Error('记录冲突，已保留原件');
+                throw new PracticeConflict('记录冲突，已保留原件');
             return true;
         };
         const sendPractice = async (entry,retry) => {
@@ -9896,18 +10303,22 @@ shine#发光"></textarea>
                 const store=await draftStore();
                 const saved=await store.read(id);
                 if(!sameDraftOwner(saved.summary?.owner,owner))return;
-                const {paper,items}=decodePracticeDraft(saved,owner,id);
+                const {paper,items}=decodePracticeDraft(saved,owner,id,quizDraftKind);
                 const answers=paper.kind==='worksheet'?gradeWorksheet(items):
                     paper.kind==='cards'?items.map(w=>({...w,wasCorrect:true})):items;
-                const copy=buildSession({owner:paper.owner,details:paper.details,start:new Date(paper.startedAt),
-                    end:record.endTime,words:answers});
-                if(!copy || !ownProfile(owner))return;
-                copy.totalDurationSeconds=record.totalDurationSeconds;
-                // 旧版待存单没有候选列表。只对本次核对用的临时副本采用旧格式。
-                if(paper.kind==='worksheet' && record.sessionWords.every(w=>w.accepted===undefined)){
-                    for(const word of copy.sessionWords)delete word.accepted;
-                }
-                if(!samePractice(copy,record))return;
+                const matches=graded=>{
+                    const copy=buildSession({owner:paper.owner,details:paper.details,start:new Date(paper.startedAt),
+                        end:record.endTime,words:graded});
+                    if(!copy)return false;
+                    copy.totalDurationSeconds=record.totalDurationSeconds;
+                    // 旧版待存单没有候选列表。仅兼容旧题面，不能放宽新版草稿核对。
+                    if(['worksheet','quiz'].includes(saved.paper.kind) && record.sessionWords.every(w=>w.accepted===undefined)){
+                        for(const word of copy.sessionWords)delete word.accepted;
+                    }
+                    return samePractice(copy,record);
+                };
+                if(!ownProfile(owner) || (!matches(answers) &&
+                    !(paper.kind==='worksheet' && matches(gradeWorksheet(items,{originalFormat:true})))))return;
                 await store.remove(id);
                 clearTail(id);
             }catch{console.warn('已保存，未能核对本机草稿，已保留原件');}
@@ -9953,8 +10364,11 @@ shine#发光"></textarea>
                 })]);
             } catch (e) {
                 console.warn('练习保存未确认',e.code ?? e.message);
-                if (ownProfile(entry.owner)) showMessage((e.message==='记录冲突，已保留原件' ?
-                    '同一编号的记录内容不同，未覆盖已有记录。' : '本次记录尚未确认保存。') +
+                if(retry && e instanceof PracticeConflict){
+                    job.conflict=true;
+                    return 'conflict';
+                }
+                if (ownProfile(entry.owner)) showMessage('本次记录尚未确认保存。' +
                     (job.local ? '已在本机保留，可在当前档案重试保存。' : '请勿关闭或刷新页面，请在本页重试保存。'));
                 return false;
             } finally {
@@ -9964,10 +10378,20 @@ shine#发光"></textarea>
             }
         };
         document.getElementById('retry-practice').onclick = async () => {
-            for (const job of pendingForProfile()) {
-                if (switchingSpace || !ownProfile(job.entry.owner) || job.busy) return;
-                if (!await submitPendingPractice(job,true)) return;
+            const jobs=pendingForProfile(), epoch=authEpoch, generation=spaceGeneration;
+            if(!jobs.length || jobs.some(job=>job.busy))return;
+            const current=()=>!switchingSpace && epoch===authEpoch && generation===spaceGeneration && ownProfile(jobs[0].entry.owner);
+            const conflicts=[];
+            for(const job of jobs){
+                if(!current() || job.busy)return;
+                if(pendingPractice.get(job.entry.id)!==job)continue;
+                // 只有服务端已确认的同号冲突能跳过。网络、权限和身份异常仍停止整批。
+                const result=await submitPendingPractice(job,true);
+                if(!result)return;
+                if(result==='conflict')conflicts.push(job);
             }
+            if(current() && conflicts.length)showMessage(conflicts.length+' 场练习与同一编号的记录内容不同，未覆盖已有记录。'+
+                (conflicts.every(job=>job.local)?'冲突场次已在本机保留，请核对。':'本机暂存未确认，请勿关闭或刷新页面。'));
         };
         const queuePractice = (owner,record,draft=null) => {
             const entry = {id:draft?.id??crypto.randomUUID(),owner:{...owner},record};
@@ -9979,14 +10403,14 @@ shine#发光"></textarea>
         const sessionFromProgress=(answers,end)=>{
             const record=buildSession({owner:practiceOwner,details:currentQuizDetails,start:quizStartTime,end,words:answers});
             // 保留真实起止时间，时长扣除中断与恢复之间的间隔。
-            if(record && activeDraft?.resumed)record.totalDurationSeconds=Math.min(
+            if(record && (activeDraft?.resumed || activeDraft?.hasPaused))record.totalDurationSeconds=Math.min(
                 record.totalDurationSeconds,draftClock(activeDraft)/1000);
             return record;
         };
 
         // 身份改变时只为原身份排队。尚未评分的题、预览和已提交场次均不重复入队。
         const keepInterruptedPractice = () => {
-            if(!practiceOwner || submittedSession || currentQuizDetails.mode==='flashcard')return;
+            if(!practiceOwner || submittedSession || isKeepingQuizDraft() || !clockWarning.hidden || currentQuizDetails.mode==='flashcard')return;
             const answers=currentQuizDetails.mode==='sentence-blank'?sbQuizData:words;
             const record=sessionFromProgress(answers,new Date());
             if(!record)return;
@@ -10001,10 +10425,55 @@ shine#发光"></textarea>
             for(const section of [quizSection,mcQuizSection,sbQuizSection,flashcardSection,worksheetSection])section.inert=inert;
         };
 
-        const savePracticeSessionToFirestore = async (answers = words, end = new Date()) => {
+        // 时间倒退时没有有效的结束时间。保留原场次，校准后再构造记录，不生成待存单。
+        const clockWarning=document.getElementById('clock-warning');
+        const clockTime=document.getElementById('clock-time');
+        const clockStorage=document.getElementById('clock-storage');
+        const clockRetry=document.getElementById('clock-retry');
+        const clockLater=document.getElementById('clock-later');
+        const clearClockWarning=()=>{
+            if(clockWarning.hidden)return;
+            clockWarning.hidden=true;
+            clockRetry.onclick=clockLater.onclick=null;
+            setPracticeInert(false);
+        };
+        const showClockStorage=()=>{
+            const draft=activeDraft;
+            clockLater.hidden=!draft?.persisted || draft.failed || !!draft.saving;
+            clockStorage.textContent=!clockLater.hidden ? '已保留练习草稿。' :
+                draft?.saving && !draft.failed ? '正在保存本机草稿，请留在本页。' : '答案仍在本页，请勿刷新或关闭页面。';
+        };
+        const holdForClock=retry=>{
+            const owner=practiceOwner, draft=activeDraft;
+            const current=()=>owner===practiceOwner && draft===activeDraft && !owner.accessLost &&
+                !submittedSession && !clockWarning.hidden;
+            if(draft){
+                draft.hasPaused=true;
+                draft.pausedAt??=performance.now();
+            }
+            const again=!clockWarning.hidden;
+            setPracticeInert(true);
+            clockWarning.hidden=false;
+            clockTime.textContent=again?'设备时间仍早于开练时间。':'结束时间早于开练时间。';
+            showClockStorage();
+            clockRetry.onclick=()=>{if(current())return retry();};
+            clockLater.onclick=()=>{
+                if(!current())return;
+                showClockStorage();
+                if(!clockLater.hidden)goBackToMainMenu();
+            };
+            clockRetry.focus();
+        };
+
+        const savePracticeSessionToFirestore = async (answers = words, end = new Date(), retry = null) => {
             if (submittedSession || !practiceOwner) return null;
             const record = sessionFromProgress(answers,end);
-            if (!record) return null;
+            if (!record) {
+                if(retry && !practiceOwner.accessLost && answers.some(w=>typeof w.wasCorrect==='boolean') &&
+                    (timeMs(quizStartTime)===null || timeMs(end)===null || end<quizStartTime))holdForClock(retry);
+                return null;
+            }
+            clearClockWarning();
             submittedSession = record;
             isSavingSession = true;
             setPracticeInert(true);
@@ -10345,11 +10814,9 @@ shine#发光"></textarea>
             const utterance = new SpeechSynthesisUtterance(cleanText);
             utterance.lang = 'en-US';
             utterance.rate = 0.9;
-            utterance.onend = () => {
-                currentUtterance = null;
-                notifySpeakEnded();
-            };
-            utterance.onerror = () => {
+            utterance.onend = utterance.onerror = () => {
+                // 上一遍被取消的朗读可能晚于下一遍返回，不能消耗新题的发音检测回调。
+                if (currentUtterance !== utterance) return;
                 currentUtterance = null;
                 notifySpeakEnded();
             };
@@ -10361,6 +10828,8 @@ shine#发光"></textarea>
         let speakRequestId = 0;
         const speak = async (text) => {
             if (!text) return;
+            currentUtterance = null;
+            audioPlayer.onended = audioPlayer.onerror = null;
             audioPlayer.pause();
             audioPlayer.currentTime = 0;
             audioPlayer.removeAttribute('src');
@@ -10477,6 +10946,7 @@ shine#发光"></textarea>
 
         // --- Main Application Flow & Page Switching ---
         const showPage = (pageId) => {
+            if (pageId !== 'quiz-section') stopTypingRound();
             [setupSection, worksheetSection, quizSection, completionSection, modeSelectionSection, flashcardSection, mcQuizSection, typingPracticeSection, advancedTypingSection, sbQuizSection].forEach(sec => sec.style.display = 'none');
             
             const targetSection = document.getElementById(pageId);
@@ -10542,7 +11012,7 @@ shine#发光"></textarea>
 
                     <div class="dictation-chinese-revealed" id="dictation-chinese-revealed" style="display: none;">
                         <span class="dictation-revealed-label">中文释义:</span>
-                        <span class="dictation-revealed-text">${escapeHtml(word?.chinese || '暂无释义')}</span>
+                        <span class="dictation-revealed-text">${escapeHtml(questionMeaning(word) || '暂无释义')}</span>
                     </div>
                 </div>
             `;
@@ -10617,7 +11087,7 @@ shine#发光"></textarea>
                         englishInput.placeholder = '听发音输入英文单词 (按 Ctrl 重听)';
                         speak(currentWord.english);
                     } else {
-                        chinesePrompt.textContent = currentWord.chinese || '';
+                        chinesePrompt.textContent = questionMeaning(currentWord);
                         englishInput.placeholder = '_ '.repeat(currentWord.english.length).trim();
                     }
                     englishInput.focus();
@@ -10627,13 +11097,26 @@ shine#发光"></textarea>
 
         let quizRepetitions = 1;
         const startQuiz = async (repetitions = 1) => {
-            quizRepetitions = repetitions;
             if (words.length === 0) { showMessage('没有可供练习的单词。'); return; }
+            const questions=words.map(practiceQuestion);
+            const invalid=questions.indexOf(null);
+            if(invalid!==-1){
+                const name=words[invalid]?.english || '未获取';
+                return showMessage('请先核对英文词头或候选答案「'+escapeHtml(name)+'」。原词表和练习进度已保留。');
+            }
+            words=questions;
+            if (await beginPreparedSession()) return runPreparedQuiz(repetitions);
+        };
+        const runPreparedQuiz = async repetitions => {
+            quizRepetitions = repetitions;
+            typingStats = isTypingWithWordsMode ? typingCounters(progressiveTyping && repetitions>1) : null;
+            if (isTypingWithWordsMode) {
+                isListeningDictationMode = false;
+                preloadWordMetadata(words);
+            }
             autoSpeakEnabled = isListeningDictationMode ? true : autoSpeakCheckbox.checked;
             googleTranslateTtsEnabled = googleTtsCheckbox.checked;
             merriamWebsterTtsEnabled = merriamWebsterTtsCheckbox.checked;
-            exampleSentenceCache.clear();
-            if(!await beginPreparedSession())return;
             currentWordIndex = 0;
             score = 0;
             currentQuizCombo = 0;
@@ -10649,18 +11132,17 @@ shine#发光"></textarea>
                 correctionGuideContainer.innerHTML = '';
             }
             
-            if (isListeningDictationMode) {
+            if (isTypingWithWordsMode) {
+                currentQuizDetails = {...currentQuizDetails, mode:'typing-words',
+                    practiceMode:currentQuizDetails?.practiceMode || '看词打字练习'};
+            } else if (isListeningDictationMode) {
                 if (!currentQuizDetails || !currentQuizDetails.practiceMode || currentQuizDetails.practiceMode === '单词拼写') {
                     currentQuizDetails = { ...currentQuizDetails, practiceMode:'听音盲默',mode:'dictation' };
                 }
             } else if (!currentQuizDetails || !currentQuizDetails.practiceMode) {
-                if (isTypingWithWordsMode) {
-                     currentQuizDetails = { practiceMode: '看词打字练习' };
-                } else {
-                    currentQuizDetails = { practiceMode: '单词拼写' };
-                    if (wrongWordsRadio.checked) currentQuizDetails.practiceMode = '错题练习';
-                    else if (wordLibraryRadio.checked) currentQuizDetails.practiceMode = '单词库拼写';
-                }
+                currentQuizDetails = { practiceMode: '单词拼写' };
+                if (wrongWordsRadio.checked) currentQuizDetails.practiceMode = '错题练习';
+                else if (wordLibraryRadio.checked) currentQuizDetails.practiceMode = '单词库拼写';
             }
             updateDictationToggleUI();
 
@@ -10670,11 +11152,11 @@ shine#发光"></textarea>
                 shuffleArray(words);
             }
             // 使用 Google 翻译语音且自动朗读时，预加载前几个词，减少首词延迟
-            if ((googleTranslateTtsEnabled || merriamWebsterTtsEnabled) && autoSpeakEnabled && words.length > 0) {
+            if ((googleTranslateTtsEnabled || merriamWebsterTtsEnabled) && readTypingWord(0) && words.length > 0) {
                 preloadGoogleTtsWords(words);
             }
             // 预加载前几题的例句
-            if (showExampleSentenceEnabled) {
+            if (showExampleSentenceEnabled && (!isTypingWithWordsMode || typingPrefs.example)) {
                 words.slice(0, 3).forEach(w => preloadExampleSentence(w));
             }
             if(!await startDraft('quiz'))return;
@@ -10787,14 +11269,146 @@ shine#发光"></textarea>
 
         const canContinue = owner => !!owner && owner===practiceOwner && !owner.invalidated &&
             ownProfile(owner) && !switchingSpace && !isSavingSession;
+        const clearTypingActions = () => {
+            for (const id of ['next','insights','drill']) typingUI(id)?.remove();
+            completionSection.classList.remove('drilling');
+        };
         const updateContinuation = () => {
             const blocked = !!practiceOwner?.invalidated;
             if (blocked) document.getElementById('retest-session-wrong-btn')?.remove();
+            if (blocked) clearTypingActions();
             flashcardFinishPracticeButton.disabled = blocked;
             for (const id of ['completion-owner-note','flashcard-owner-note']) {
                 document.getElementById(id).textContent = blocked ?
                     '练习档案已变化。请返回主页，确认当前档案后重新开始。' : '';
             }
+        };
+        // 预览试卷只借用本次结算的词单。真正开始独立默写时再核对档案并创建新场次。
+        const canFollowTyping = (owner,record) => canContinue(owner) && !owner.accessLost &&
+            !!record && record===submittedSession && isTypingWithWordsMode;
+        const mistakeTable = (rows,stats) => {
+            const notes=[];
+            if (stats.unknown) notes.push(stats.unknown+' 次误按未获取字母明细。');
+            if (stats.other) notes.push(stats.other+' 次误按发生在空格、标点等非字母位置。');
+            if (!rows.length && !notes.length) notes.push(stats.partial?'恢复后没有记录到字母误按。':'本轮没有字母误按。');
+            const table=rows.length ? '<table><thead><tr><th>目标键</th><th>实际误按</th><th>次数</th><th>推荐指法</th></tr></thead><tbody>'+
+                rows.map(({key,count,hits})=>{
+                    const actual=hits.map(hit=>(hit.key==='-'?'非字母':hit.key.toUpperCase())+' × '+hit.count).join('、');
+                    return '<tr><th scope="row"><kbd>'+key.toUpperCase()+'</kbd></th><td>'+actual+'</td><td>'+count+
+                        '</td><td>'+(keyFingering[key]??'未获取')+'</td></tr>';
+                }).join('')+'</tbody></table>' : '';
+            return table+(notes.length?'<p>'+notes.join('')+'</p>':'');
+        };
+
+        // 只导出本场可见的学习内容和按键汇总。系统标识、同步码、原始输入和录音不进入文件。
+        const typingReportHtml = (record,stats,rows) => {
+            const metrics=typingMetrics(stats);
+            const percent=value=>value==null?'未获取':Math.round(value*100)+'%';
+            const seconds=value=>Number.isFinite(value)?value.toFixed(2)+' 秒':'未获取';
+            const ended=timeMs(record.endTime);
+            const date=ended===null?'未获取':new Date(ended).toLocaleString('zh-CN');
+            const answers=record.sessionWords.map((word,i)=>'<tr><td>'+(i+1)+'</td><td lang="en">'+escapeHtml(word.english)+
+                '</td><td>'+escapeHtml(word.chinese || '未获取')+'</td><td>'+(word.wasCorrect?'正确':'错误')+
+                '</td><td>'+seconds(word.timeTakenSeconds)+'</td></tr>').join('');
+            return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+                <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+                <meta name="viewport" content="width=device-width,initial-scale=1"><title>跟打练习报告</title>
+                <style>
+                body{max-width:860px;margin:auto;padding:3%;color:#282421;font:15px/1.6 system-ui,sans-serif}
+                h1{border-bottom:3px solid #cc5038;padding-bottom:10px;font-size:26px}
+                h2{color:#126856;font-size:19px;break-after:avoid}table{border-collapse:collapse;width:100%;text-align:left}
+                th,td{padding:7px;border-bottom:1px solid #ddd5cc;overflow-wrap:anywhere}thead{background:#f8f3ec}
+                tr{break-inside:avoid}kbd,td[lang]{font-weight:600}p{margin:.45em 0}
+                @media(max-width:500px){body{font-size:13px}th,td{padding:5px 3px}}
+                @page{size:A4;margin:16mm}@media print{body{padding:0;font-size:11pt}footer{display:none}}
+                </style></head><body><h1>跟打练习报告</h1><p>${escapeHtml(date)} · ${escapeHtml(record.practiceMode || '看词打字')}</p>
+                <p>答对 ${record.score} / ${record.totalWords} 遍 · 最终正确率 ${percent(record.accuracy)} · 总用时 ${seconds(record.totalDurationSeconds)}</p>
+                <h2>打字表现</h2>${stats.partial?'<p>早期按键未获取，仅统计恢复后的跟打。</p>':''}
+                <p>跟打用时 ${metrics.clock} · 速度 ${metrics.wpm===null?'未获取':metrics.wpm+' WPM'} · 按键准确率 ${escapeHtml(typingAccuracyText(metrics.accuracy,stats.bad)??'未获取')} · 无错遍数 ${metrics.clean??'未获取'}</p>
+                <p>正确输入 ${stats.good} 个字符，按错 ${stats.bad} 次。跟打每 5 个正确字符折算为 1 词，手误重打不新增错题。</p>
+                <h2>易错字母</h2>${mistakeTable(rows,stats)}
+                <h2>已结算的跟打明细</h2><table><thead><tr><th>序号</th><th>英文</th><th>中文</th><th>结果</th><th>用时</th></tr></thead>
+                <tbody>${answers}</tbody></table><footer><p>可使用浏览器打印或另存为 PDF。</p></footer></body></html>`;
+        };
+        const showTypingInsights = (owner,record,stats) => {
+            const rows=typingMistakes(stats);
+            const section=document.createElement('section');
+            section.id='typing-insights';
+            section.className='typing-insights';
+            section.innerHTML='<div class="insights-head"><h3>易错字母</h3>'+
+                '<button type="button" id="typing-export" title="保存 HTML 文件，可用浏览器打印或另存为 PDF">导出报告</button></div>'+
+                '<div class="mistake-list">'+mistakeTable(rows,stats)+'</div>';
+            const current=()=>section.isConnected && !worksheet && canFollowTyping(owner,record);
+            section.querySelector('#typing-export').onclick=()=>{
+                if (!current()) return;
+                try {
+                    const data=new Blob([typingReportHtml(record,stats,rows)],{type:'text/html;charset=utf-8'});
+                    const link=document.createElement('a');
+                    link.href=URL.createObjectURL(data);
+                    link.download='跟打练习报告-'+(timeMs(record.endTime)??'时间未获取')+'.html';
+                    document.body.append(link);
+                    try { link.click(); }
+                    finally {
+                        link.remove();
+                        setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+                    }
+                } catch { showMessage('报告未能下载，请检查浏览器的下载设置。跟打成绩已保留。'); }
+            };
+            if (rows.length) {
+                const train=document.createElement('button');
+                train.id='typing-weak';
+                train.type='button';
+                train.className='secondary';
+                train.textContent='练习易错字母';
+                train.onclick=()=>{ if (current() && !typingUI('next')?.inert) startLetterDrill(rows,current,train); };
+                section.append(train);
+            }
+            completionActions.before(section);
+        };
+        const addTypingActions = (container,owner,record) => {
+            const list=typingFollowupWords(record.sessionWords);
+            if (!list.length || !canFollowTyping(owner,record)) return;
+            const {questions,missing}=prepareWorksheet(list);
+            const next=document.createElement('div');
+            next.className='typing-next';
+            next.id='typing-next';
+            next.innerHTML='<p class="typing-next-note"></p>'+
+                '<button type="button" id="typing-spelling">看中文默写</button>'+
+                '<button type="button" id="typing-dictation" class="secondary">听音盲默</button>'+
+                '<button type="button" id="typing-sheet" class="secondary">生成本轮试卷</button>';
+            next.querySelector('p').textContent='本轮去重后 '+list.length+' 词，默写单独计分。'+
+                (questions.some(q=>q.accepted.length>1)?'看中文时相同释义合为一题，任一对应词都算对。':'')+
+                (missing.length?'其中 '+missing.length+' 词缺少有效中文，仅可听音。':'');
+            const source=record.source ?? 'typing-words';
+            const sheet=next.querySelector('#typing-sheet');
+            sheet.disabled=!questions.length;
+            sheet.onclick=()=>{
+                if (!next.inert && canFollowTyping(owner,record)) openWorksheet(source,owner,list,record);
+            };
+            const start=async mode=>{
+                if (next.inert || worksheet || !canFollowTyping(owner,record)) return;
+                next.inert=true;
+                const fresh=captureOwner();
+                try {
+                    if (!await verifyPracticeOwner(fresh) || worksheet || !canFollowTyping(owner,record)) return;
+                    const listening=mode==='dictation';
+                    const items=(listening ? list : questions).map(w=>({...w}));
+                    if (!beginSession(fresh,items)) return;
+                    words=items;
+                    originalWords=[...items];
+                    isTypingWithWordsMode=false;
+                    isListeningDictationMode=listening;
+                    currentQuizDetails={source,mode,practiceMode:listening?'跟打后听音盲默':'跟打后看中文拼写'};
+                    await runPreparedQuiz(1);
+                } finally {
+                    next.inert=false;
+                }
+            };
+            const spelling=next.querySelector('#typing-spelling');
+            spelling.disabled=!questions.length;
+            spelling.onclick=()=>start('spelling');
+            next.querySelector('#typing-dictation').onclick=()=>start('dictation');
+            container.prepend(next);
         };
         const startImmediateRetest = (wrongList,owner=practiceOwner) => {
             if (!canContinue(owner)) return showMessage('档案已变化，请返回主页重新开始。');
@@ -10802,6 +11416,7 @@ shine#发光"></textarea>
             words = wrongList.map(w => ({
                 english: w.english,
                 chinese: w.chinese,
+                ...(validAnswerList(w.english,w.accepted)?{accepted:[...w.accepted]}:{}),
                 phonetic: w.phonetic,
                 syllables: w.syllables,
                 flashcardData: w.flashcardData,
@@ -10818,9 +11433,31 @@ shine#发光"></textarea>
             return startQuiz();
         };
 
-        // --- Quiz Logic ---
-        const checkAnswer = async () => {
-            if (submittedSession || !practiceOwner || words[currentWordIndex]?.wasCorrect !== null) return;
+        const markCorrect = word => {
+            word.wasCorrect = true;
+            score++;
+            currentQuizCombo++;
+            if (currentQuizCombo > maxQuizCombo) maxQuizCombo = currentQuizCombo;
+            updateQuizComboBadge(currentQuizCombo);
+            try { playSuccessSound(currentQuizCombo,typingRound ? typingSounds() : soundEffectsEnabled); } catch (e) {}
+        };
+
+        const finishPronunciation = word => {
+            stopListeningForWord();
+            if (pronunciationResult && pronunciationResult.target === (word.english || '').toLowerCase().trim()) {
+                word.pronunciation = {
+                    matched: pronunciationResult.matched,
+                    spoken: pronunciationResult.spoken,
+                    similarity: pronunciationResult.similarity
+                };
+                pronunciationHideWord = false;
+                updatePronunciationUI('result', pronunciationResult);
+            }
+        };
+
+        // 只有独立拼写、听写走首次提交判分。跟打未完成前不能写入 false。
+        const checkAnswer = () => {
+            if (isTypingWithWordsMode || submittedSession || !practiceOwner || words[currentWordIndex]?.wasCorrect !== null) return;
             const timeTakenSeconds = (performance.now() - wordStartTime) / 1000;
             words[currentWordIndex].timeTakenSeconds = timeTakenSeconds;
 
@@ -10830,16 +11467,16 @@ shine#发光"></textarea>
             if (userAnswer === '') { feedback.textContent = '请输入答案！'; feedback.className = ''; return; }
 
             const currentWord = words[currentWordIndex];
-            if(!isTypingWithWordsMode)currentWord.answerMode=needsAudio(currentWord)?'dictation':'spelling';
+            currentWord.answerMode=needsAudio(currentWord)?'dictation':'spelling';
+            if(currentWord.answerMode==='spelling')chinesePrompt.textContent=currentWord.chinese;
 
-            if (userAnswer === correctAnswer) {
-                score++;
-                currentQuizCombo++;
-                if (currentQuizCombo > maxQuizCombo) maxQuizCombo = currentQuizCombo;
-                updateQuizComboBadge(currentQuizCombo);
-                try { playSuccessSound(currentQuizCombo); } catch (e) {}
-
-                words[currentWordIndex].wasCorrect = true;
+            // 候选跟随题目，重测和错题练习也适用。听音只按实际播放的词判分。
+            const matched = currentWord.answerMode==='spelling' && currentWord.accepted?.length>1 &&
+                validAnswerList(currentWord.english,currentWord.accepted) &&
+                currentWord.accepted.find(answer=>normalizeForCompare(answer)===userAnswer);
+            if (userAnswer === correctAnswer || matched) {
+                if (matched) currentWord.selected=currentWord.english=matched;
+                markCorrect(currentWord);
                 const comboTag = getComboFeedbackTag(currentQuizCombo);
                 feedback.innerHTML = `${ICON.check} 正确! ${comboTag} <span style="font-size: 0.8em; color: var(--color-text-muted);">(${timeTakenSeconds.toFixed(2)}s)</span>`;
                 feedback.className = 'correct correct-bounce';
@@ -10849,16 +11486,7 @@ shine#发光"></textarea>
                     correctionGuideContainer.innerHTML = '';
                 }
 
-                stopListeningForWord();
-                if (pronunciationResult && pronunciationResult.target === (currentWord.english || '').toLowerCase().trim()) {
-                    currentWord.pronunciation = {
-                        matched: pronunciationResult.matched,
-                        spoken: pronunciationResult.spoken,
-                        similarity: pronunciationResult.similarity
-                    };
-                    pronunciationHideWord = false;
-                    updatePronunciationUI('result', pronunciationResult);
-                }
+                finishPronunciation(currentWord);
 
                 if (needsAudio(currentWord)) {
                     revealDictationAnswer(currentWord);
@@ -10877,16 +11505,7 @@ shine#发光"></textarea>
                 feedback.innerHTML = `${ICON.xmark} 拼写有误 <span style="font-size: 0.8em; color: var(--color-text-muted);">(${timeTakenSeconds.toFixed(2)}s)</span>`;
                 feedback.className = 'incorrect incorrect-shake';
 
-                stopListeningForWord();
-                if (pronunciationResult && pronunciationResult.target === (currentWord.english || '').toLowerCase().trim()) {
-                    currentWord.pronunciation = {
-                        matched: pronunciationResult.matched,
-                        spoken: pronunciationResult.spoken,
-                        similarity: pronunciationResult.similarity
-                    };
-                    pronunciationHideWord = false;
-                    updatePronunciationUI('result', pronunciationResult);
-                }
+                finishPronunciation(currentWord);
 
                 if (needsAudio(currentWord)) {
                     revealDictationAnswer(currentWord);
@@ -10897,7 +11516,7 @@ shine#发光"></textarea>
             }
             
             checkpoint(true);
-            if (!isTypingWithWordsMode && showExampleSentenceEnabled) {
+            if (showExampleSentenceEnabled) {
                  // 直接从缓存读取，无需等待（预加载已完成）
                  showExampleSentenceForWord(words[currentWordIndex]);
                  // 立即预加载后面的题目，确保下一题点击后无需等待
@@ -10907,57 +11526,367 @@ shine#发光"></textarea>
             }
         };
 
-        // 后台静默预加载例句（不显示 loading，不阻塞用户）
-        const preloadExampleSentence = async (word) => {
-            const epoch=authEpoch;
-            if (!word || !word.english || exampleSentenceCache.has(word.english)) return;
-            try {
-                const data = await callGeminiForExampleSentenceAndTranslation(word.english);
-                if(epoch!==authEpoch)return;
-                exampleSentenceCache.set(word.english, data);
-            } catch (error) {
-                console.warn('预加载例句未完成');
-            }
+        // 缓存同一场练习的请求本身。预加载、当前题和重复遍次共享结果，失败只移除自己的请求。
+        const preloadExampleSentence = word => {
+            const english=normalizeWordText(word?.english);
+            if (!english || !practiceOwner || practiceOwner.accessLost) return null;
+            const cached=exampleSentenceCache.get(english);
+            if (cached) return cached;
+            const request=callGeminiForExampleSentenceAndTranslation(english).then(data=>{
+                if (typeof data?.englishSentence!=='string' || !data.englishSentence.trim() ||
+                    typeof data.chineseSentence!=='string' || !data.chineseSentence.trim()) throw Error('例句不完整');
+                return data;
+            }).catch(()=>{
+                if (exampleSentenceCache.get(english)===request) {
+                    exampleSentenceCache.delete(english);
+                    console.warn('例句未获取，可在下次显示时重试');
+                }
+                return null;
+            });
+            exampleSentenceCache.set(english,request);
+            return request;
         };
 
-        // 显示例句（优先使用缓存，缓存未命中时才等待加载）
-        const showExampleSentenceForWord = async (word) => {
-            if (exampleSentenceCache.has(word.english)) {
-                const data = exampleSentenceCache.get(word.english);
-                englishExampleSentence.textContent = data.englishSentence;
-                chineseExampleSentence.textContent = data.chineseSentence;
-                exampleSentenceContainer.style.display = 'block';
+        const showExampleSentenceForWord = async word => {
+            const owner=practiceOwner, epoch=authEpoch, round=typingRound;
+            exampleSentenceContainer.style.display='none';
+            const data=await preloadExampleSentence(word);
+            if (!owner || epoch!==authEpoch || owner!==practiceOwner || owner.accessLost || submittedSession ||
+                words[currentWordIndex]!==word || round!==typingRound) return;
+            if (!data || !showExampleSentenceEnabled || (round && (!typingPrefs.example || round.mask.size))) {
+                if (round) round.exampleRequested=false;
                 return;
             }
-            // 例句异步补齐，不能阻塞答题或把上一题的例句贴到下一题。
-            const owner = practiceOwner;
-            exampleSentenceContainer.style.display = 'none';
-            try {
-                const data = await callGeminiForExampleSentenceAndTranslation(word.english);
-                if (owner !== practiceOwner || words[currentWordIndex] !== word) return;
-                exampleSentenceCache.set(word.english, data);
-                englishExampleSentence.textContent = data.englishSentence;
-                chineseExampleSentence.textContent = data.chineseSentence;
-                exampleSentenceContainer.style.display = 'block';
-            } catch (error) {
-                console.warn('例句未获取',error);
+            englishExampleSentence.textContent=data.englishSentence;
+            chineseExampleSentence.textContent=data.chineseSentence;
+            exampleSentenceContainer.style.display='block';
+        };
+
+        // 跟打计时从首个有效输入开始，切到后台或关闭草稿期间暂停，不修改原有的练习总用时。
+        const typingSnapshot = () => ({...typingStats,pairs:{...typingStats.pairs},elapsed:typingStats.elapsed+
+            (typingStartedAt===null ? 0 : Math.max(0,performance.now()-typingStartedAt))});
+        const pauseTypingClock = () => {
+            if (typingStartedAt===null) return;
+            typingStats.elapsed=typingSnapshot().elapsed;
+            typingStartedAt=null;
+        };
+        const startTypingClock = () => {
+            if (!leavingQuiz && typingStartedAt===null && typingStats && typingStats.good+typingStats.bad && !document.hidden)
+                typingStartedAt=performance.now();
+        };
+        const renderTypingMeter = (meter,stats) => {
+            if (!meter.childElementCount) {
+                for (const [key,title] of Object.entries({clock:'跟打用时',wpm:'速度 WPM',accuracy:'按键准确率',clean:'无错遍数'})) {
+                    const cell=document.createElement('div'), value=document.createElement('strong');
+                    value.dataset.typing=key;
+                    cell.append(value,title);
+                    meter.append(cell);
+                }
+                if (stats.partial) {
+                    const scope=document.createElement('p');
+                    scope.className='typing-scope';
+                    scope.textContent='此前的按键数据未获取，仅统计恢复后的跟打。';
+                    meter.append(scope);
+                }
+            }
+            const values=typingMetrics(stats);
+            for (const el of meter.querySelectorAll('[data-typing]')) {
+                const key=el.dataset.typing;
+                const label=key==='accuracy' ? typingAccuracyText(values.accuracy,stats.bad)??'—' : String(values[key]??'—');
+                if (el.textContent!==label) el.textContent=label;
+            }
+        };
+        const refreshTypingMeter = () => renderTypingMeter(typingMeter,typingSnapshot());
+
+        // 每遍持有独立的题面、输入和定时器。相邻两遍即便是同一个词也不共用回调。
+        const currentTyping = round => !!round && clockWarning.hidden && round===typingRound && round.owner===practiceOwner &&
+            !round.owner.accessLost && round.word===words[currentWordIndex] && !submittedSession;
+        const liveTyping = round => currentTyping(round) && round.pausedAt===null;
+
+        const applyTypingPrefs = () => {
+            quizSection.dataset.size=typingPrefs.size;
+            for (const key of ['meaning','phonetic','example']) quizSection.classList.toggle('hide-'+key,!typingPrefs[key]);
+            quizSection.classList.toggle('typing-focus',typingPrefs.focus);
+            typingUI('focus').setAttribute('aria-pressed',String(typingPrefs.focus));
+            typingUI('focus').textContent=typingPrefs.focus?'退出沉浸':'沉浸';
+            for (const key of ['size','read']) typingUI(key).value=typingPrefs[key];
+            for (const key of ['meaning','phonetic']) typingUI(key).checked=typingPrefs[key];
+            typingUI('sounds').checked=typingSounds();
+            typingUI('example').disabled=!showExampleSentenceEnabled;
+            typingUI('example').checked=showExampleSentenceEnabled && typingPrefs.example;
+            typingUI('example-note').textContent=showExampleSentenceEnabled?'隐藏字母时会自动收起例句。':'可在主页设置中开启例句。';
+        };
+        const saveTypingPrefs = () => {
+            applyTypingPrefs();
+            const saved=rememberPreference('typingPreferences',JSON.stringify(typingPrefs));
+            typingUI('pref-notice').textContent=saved?'':'本机未能保存偏好，当前页面仍可使用。';
+            return saved;
+        };
+        const pauseTyping = () => {
+            let round=typingRound;
+            if (!liveTyping(round) || round.phase==='restored' || round.composing) return;
+            if (round.phase==='complete') {
+                advanceQuiz();
+                round=typingRound;
+                if (!liveTyping(round)) return;
+            }
+            pauseTypingClock();
+            round.pausedAt=performance.now();
+            if (activeDraft) {
+                activeDraft.hasPaused=true;
+                activeDraft.pausedAt=round.pausedAt;
+            }
+            clearTimeout(round.timer);
+            clearTimeout(round.revealTimer);
+            round.phase='input';
+            round.revealed=false;
+            ++speakRequestId;
+            currentUtterance=null;
+            speakEndCallback=null;
+            audioPlayer.onended=audioPlayer.onerror=null;
+            audioPlayer.pause();
+            window.speechSynthesis?.cancel();
+            stopListeningForWord();
+            pronunciationTarget='';
+            typingUI('break').hidden=false;
+            quizSection.classList.add('typing-paused');
+            applyTypingPrefs();
+            typingUI('resume').focus();
+            checkpoint();
+        };
+        const resumeTyping = () => {
+            const round=typingRound;
+            if (!currentTyping(round) || round.pausedAt===null) return;
+            const delay=Math.max(0,performance.now()-round.pausedAt);
+            if (activeDraft) {
+                activeDraft.since+=delay;
+                activeDraft.pausedAt=null;
+            }
+            wordStartTime+=delay;
+            round.pausedAt=null;
+            typingUI('break').hidden=true;
+            quizSection.classList.remove('typing-paused');
+            englishInput.value=round.input;
+            startTypingClock();
+            focusTyping();
+            promptTyping(round,round.count);
+            if (showExampleSentenceEnabled && typingPrefs.example && !round.mask.size && !round.exampleRequested) {
+                round.exampleRequested=true;
+                void showExampleSentenceForWord(round.word);
+            }
+            checkpoint();
+        };
+        typingUI('pause').onclick=pauseTyping;
+        typingUI('resume').onclick=resumeTyping;
+        typingUI('focus').onclick=()=>{
+            if (!liveTyping(typingRound)) return;
+            typingPrefs.focus=!typingPrefs.focus;
+            saveTypingPrefs();
+            focusTyping();
+        };
+        typingUI('reset').onclick=()=>{
+            Object.assign(typingPrefs,typingDefaults);
+            saveTypingPrefs();
+        };
+        for (const key of ['meaning','phonetic','sounds','example','read','size']) {
+            typingUI(key).onchange=event=>{
+                typingPrefs[key]=event.target.type==='checkbox'?event.target.checked:event.target.value;
+                saveTypingPrefs();
+            };
+        }
+
+        function stopTypingRound() {
+            if (!typingRound) return;
+            clearTimeout(typingRound.timer);
+            clearTimeout(typingRound.revealTimer);
+            clearInterval(typingRound.ticker);
+            typingMeter.hidden=typingReveal.hidden=true;
+            typingMeter.replaceChildren();
+            typingRound = null;
+            quizSection.classList.remove('inline-typing','confirm-restored','typing-focus','typing-paused',
+                'hide-meaning','hide-phonetic','hide-example');
+            typingUI('break').hidden=true;
+            delete quizSection.dataset.size;
+            backToMenuButton.textContent='返回主页';
+            englishInput.removeAttribute('aria-label');
+            englishInput.removeAttribute('aria-describedby');
+            feedback.removeAttribute('role');
+            feedback.className = '';
+        }
+
+        const typingHint = (message,style='') => {
+            feedback.className = style;
+            if (feedback.textContent!==message) feedback.textContent = message;
+        };
+        const paintTyping = (round,count,miss=false) => {
+            round.display.classList.toggle('retry',miss);
+            round.letters.forEach((letter,i)=>{
+                const hidden=round.mask.has(i) && i>=count && !round.revealed;
+                const glyph=hidden?'_':round.target[i];
+                if (letter.textContent!==glyph) letter.textContent=glyph;
+                letter.classList.toggle('done',i<count);
+                letter.classList.toggle('current',!miss && i===count);
+                letter.classList.toggle('missed',miss && i===count);
+            });
+        };
+        const promptTyping = (round,count) => {
+            paintTyping(round,count);
+            if (round.target[count]===' ') typingHint('按空格键继续');
+            else if (document.activeElement!==englishInput) typingHint('点按单词，继续跟打');
+            else if (round.revealed) typingHint('稍后自动隐藏，继续跟打');
+            else if (round.mask.size) typingHint('补全隐藏的字母，拼对自动继续');
+            else typingHint('直接跟打，拼对自动继续');
+        };
+        const startTypingRound = (word,meta) => {
+            const target = Array.from(normalizeWordText(word.english));
+            const pass = currentWordIndex%quizRepetitions+1;
+            const mask = typingStats.progressive ? typingMask(target,pass,quizRepetitions) : new Set();
+            chinesePrompt.innerHTML =
+                '<div class="typing-prompt-box"><div class="typing-english-target" lang="en" dir="ltr"></div>'+
+                '<div class="typing-chinese-sub"></div></div>';
+            const display = chinesePrompt.querySelector('.typing-english-target');
+            const meaning = chinesePrompt.querySelector('.typing-chinese-sub');
+            const translation = hasMeaning(word) ? word.chinese : '释义未获取';
+            meaning.textContent = mask.size ? translation.replace(new RegExp(target.join('').replace(/[.*+?^$()|[\]\\]/g,'\\$&'),'gi'),'____') : translation;
+            const fragment = document.createDocumentFragment();
+            const letters = target.map((ch,i)=>{
+                const letter = document.createElement('span');
+                letter.className = ch===' '?'typing-letter space':'typing-letter';
+                letter.textContent = mask.has(i)?'_':ch;
+                fragment.append(letter);
+                return letter;
+            });
+            display.append(fragment);
+            const round = typingRound = {owner:practiceOwner,word,target,letters,display,mask,
+                phase:'input',input:'',count:0,composing:false,timer:null,revealed:false,pausedAt:null};
+            quizSection.classList.add('inline-typing');
+            applyTypingPrefs();
+            backToMenuButton.textContent='结束跟打';
+            typingUI('pause').disabled=word.wasCorrect===true;
+            englishInput.setAttribute('aria-label','看词打字，'+display.textContent);
+            englishInput.setAttribute('aria-describedby','feedback');
+            feedback.setAttribute('role','status');
+            typingReveal.hidden=!mask.size || word.wasCorrect!==null;
+            typingMeter.hidden=false;
+            startTypingClock();
+            refreshTypingMeter();
+            round.ticker=setInterval(()=>{
+                if (liveTyping(round) && typingStartedAt!==null) refreshTypingMeter();
+            },1000);
+
+            // 词典可能在输入、纠错或切换词条后返回。只加音节标记和音标，不重建题面。
+            const annotate = data => {
+                if (!currentTyping(round)) return;
+                for (const i of typingSyllableStarts(target,data?.syllables)) letters[i].classList.add('syllable-start');
+                if (!data?.phonetic) return;
+                const line = document.createElement('div'), badge = document.createElement('span');
+                line.className = 'typing-phonetic-line';
+                badge.className = 'typing-phonetic-badge';
+                badge.textContent = data.phonetic;
+                line.append(badge);
+                meaning.before(line);
+            };
+            if (meta) annotate(meta);
+            else void getWordMetadata(word.english).then(annotate);
+        };
+
+        // 恢复动作本身不提交成绩。兼容旧输入框里已经打完但还没点检查的草稿。
+        const restoreTypingInput = (round,input) => {
+            round.input = input;
+            const {count,state} = typingProgress(round.target,input);
+            round.count=count;
+            if (round.word.wasCorrect===true || state==='complete') {
+                quizSection.classList.add('confirm-restored');
+                paintTyping(round,round.target.length);
+                if (round.word.wasCorrect===true) {
+                    round.phase = 'restored';
+                    englishInput.disabled = true;
+                    nextButton.style.display = 'block';
+                    nextButton.focus();
+                    typingHint('这一遍已完成，可继续练习','correct');
+                } else {
+                    checkButton.style.display = 'block';
+                    typingHint('已恢复完整输入，按回车或点检查答案确认');
+                }
+            } else if (state==='partial') {
+                promptTyping(round,count);
+            } else {
+                paintTyping(round,Math.min(count,round.target.length-1),true);
+                typingHint('上次输入有误，请从头跟打','incorrect');
+                englishInput.select();
             }
         };
 
-        const renderTypingWord = (word, meta) => {
-            const display = formatSyllablesDisplay(meta?.syllables, word.english);
-            const phonetic = meta?.phonetic
-                ? `<div class="typing-phonetic-line"><span class="typing-phonetic-badge" title="国际音标">${escapeHtml(meta.phonetic)}</span></div>`
-                : '';
-            chinesePrompt.innerHTML = `
-                <div class="typing-prompt-box">
-                    <div class="typing-english-target">${display}</div>
-                    ${phonetic}
-                    <div class="typing-chinese-sub">${escapeHtml(word.chinese || '释义未获取')}</div>
-                </div>`;
+        const advanceQuiz = () => {
+            if (submittedSession || !practiceOwner || typeof words[currentWordIndex]?.wasCorrect !== 'boolean') return;
+            currentWordIndex++;
+            showNextWord();
+            checkpoint();
+        };
+        const handleTypingInput = () => {
+            let round = typingRound;
+            if (!liveTyping(round) || round.composing || round.phase==='restored') return;
+            const raw = englishInput.value;
+            if (round.phase==='wrong') {
+                englishInput.value = '';
+                return;
+            }
+            // 全绿短暂停留期间已经开始敲下一词，立即切换并接住第一个字母。
+            if (round.phase==='complete') {
+                if (!raw) return;
+                advanceQuiz();
+                round = typingRound;
+                if (!liveTyping(round)) return;
+                englishInput.value = raw;
+            }
+            if (round.word.wasCorrect!==null) return;
+            const {count,state} = typingProgress(round.target,raw);
+            if (state==='ime') {
+                englishInput.value = round.input;
+                typingHint('请切换到英文输入法，已保留输入进度');
+                return;
+            }
+            quizSection.classList.remove('confirm-restored');
+            checkButton.style.display = 'none';
+            countTyping(typingStats,round.count,{count,state},round.target,raw);
+            round.count=state==='wrong'?0:count;
+            startTypingClock();
+            refreshTypingMeter();
+            if (state==='wrong') {
+                round.revealed=false;
+                round.phase = 'wrong';
+                round.input = englishInput.value = '';
+                paintTyping(round,Math.min(count,round.target.length-1),true);
+                typingHint('从头再试一次','incorrect');
+                try { playGentleWrongSound(typingSounds()); } catch (e) {}
+                checkpoint();
+                round.timer = setTimeout(()=>{
+                    if (!liveTyping(round)) return;
+                    round.phase = 'input';
+                    promptTyping(round,0);
+                },300);
+                return;
+            }
+            round.input = raw;
+            if (state==='partial') {
+                promptTyping(round,count);
+                checkpoint();
+                return;
+            }
+            round.phase = 'complete';
+            if (currentWordIndex===words.length-1) pauseTypingClock();
+            round.word.timeTakenSeconds = (performance.now()-wordStartTime)/1000;
+            markCorrect(round.word);
+            finishPronunciation(round.word);
+            paintTyping(round,count);
+            typingHint('✓ 拼对了','correct');
+            englishInput.value = '';
+            checkpoint(true);
+            round.timer = setTimeout(()=>{ if (liveTyping(round)) advanceQuiz(); },160);
         };
 
         const showNextWord = () => {
+            if (currentWordIndex < words.length) stopTypingRound();
             isCorrectionTyping = false;
             currentTargetCorrection = '';
             englishInput.classList.remove('input-correcting', 'input-corrected');
@@ -10974,7 +11903,10 @@ shine#发光"></textarea>
                     const totalUniqueWords = Math.ceil(words.length / repCount);
                     const wordNum = Math.min(totalUniqueWords, Math.floor(currentWordIndex / repCount) + 1);
                     const currentRep = (currentWordIndex % repCount) + 1;
-                    progressText.textContent = `第 ${wordNum} / ${totalUniqueWords} 词 · 第 ${currentRep}/${repCount} 遍 (总计 ${currentWordIndex + 1}/${words.length} 题)`;
+                    progressText.textContent = `第 ${wordNum} / ${totalUniqueWords} 词 · 第 ${currentRep}/${repCount} 遍 `;
+                    const total=document.createElement('span');
+                    total.textContent=`(总计 ${currentWordIndex + 1}/${words.length} 题)`;
+                    progressText.append(total);
                 } else {
                     progressText.textContent = `第 ${currentWordIndex + 1} / ${words.length} 题`;
                 }
@@ -10982,55 +11914,65 @@ shine#发光"></textarea>
                 if (isTypingWithWordsMode) {
                     const key = (word.english || '').toLowerCase().trim();
                     const meta = wordMetadataCache.get(key);
-                    renderTypingWord(word,meta);
-                    // 先呈现原词并初始化本题。网络返回后只补音节和音标，不再清空输入或重置下一题按钮。
-                    if (!meta) {
-                        const owner = practiceOwner;
-                        getWordMetadata(word.english).then(data => {
-                            if (owner === practiceOwner && words[currentWordIndex] === word && word.wasCorrect === null) {
-                                renderTypingWord(word,data);
-                            }
-                        });
+                    // 仅旧版草稿可能已有已判错的答案，沿用原来的跟拼流程，保留已记录的分数。
+                    if (word.wasCorrect===false) chinesePrompt.textContent=word.english;
+                    else startTypingRound(word,meta);
+                    if (showExampleSentenceEnabled && (!typingRound || (typingPrefs.example && !typingRound.mask.size))) {
+                        if (typingRound) typingRound.exampleRequested=true;
+                        void showExampleSentenceForWord(word);
                     }
-                    if (showExampleSentenceEnabled) void showExampleSentenceForWord(word);
                     else exampleSentenceContainer.style.display = 'none';
                 } else if (needsAudio(word)) {
                     renderDictationPrompt(word);
                     exampleSentenceContainer.style.display = 'none';
                 } else {
-                    chinesePrompt.textContent = word.chinese;
+                    chinesePrompt.textContent = word.wasCorrect===null ? questionMeaning(word) : word.chinese;
                     exampleSentenceContainer.style.display = 'none';
                 }
                 
-                if (needsAudio(word)) {
+                if (typingRound) {
+                    englishInput.placeholder = '';
+                } else if (needsAudio(word)) {
                     englishInput.placeholder = '听发音输入英文单词 (按 Ctrl 重听)';
                 } else {
                     englishInput.placeholder = '_ '.repeat(word.english.length).trim();
                 }
                 englishInput.value = '';
                 englishInput.disabled = false;
-                feedback.textContent = '';
+                if (!typingRound) feedback.textContent = '';
                 stopListeningForWord(); // 停掉上一题的监听
                 pronunciationResult = null;
                 const pronFeedback = document.getElementById('pronunciation-feedback');
                 if (pronFeedback) pronFeedback.style.display = 'none';
-                checkButton.style.display = 'block';
+                checkButton.style.display = typingRound?'none':'block';
                 nextButton.style.display = 'none';
                 englishInput.focus();
+                if (typingRound) promptTyping(typingRound,0);
                 wordStartTime = performance.now();
-                if (autoSpeakEnabled || needsAudio(word)) {
+                const autoRead=readTypingWord(currentWordIndex);
+                if (autoRead || needsAudio(word)) {
                     // 第一题且使用 Google 语音时稍作延迟，避免页面刚切换时播放被拦截或未就绪
                     if (currentWordIndex === 0 && (googleTranslateTtsEnabled || merriamWebsterTtsEnabled)) {
-                        const owner=practiceOwner;
-                        setTimeout(() => {if(owner===practiceOwner && word===words[currentWordIndex] && !owner?.accessLost)speak(word.english);}, 280);
+                        const owner=practiceOwner, request=speakRequestId;
+                        setTimeout(() => {
+                            if(owner===practiceOwner && word===words[currentWordIndex] && !owner?.accessLost &&
+                                !submittedSession && (!isTypingWithWordsMode || (word.wasCorrect===null &&
+                                liveTyping(typingRound) && request===speakRequestId))) speak(word.english);
+                        }, 280);
                     } else {
                         speak(word.english);
                     }
                 }
-                if (googleTranslateTtsEnabled || merriamWebsterTtsEnabled) preloadGoogleTtsWord(words[currentWordIndex + 1]?.english);
-                if (speechRecognition && autoSpeakEnabled && pronunciationCheckEnabled) {
+                if ((googleTranslateTtsEnabled || merriamWebsterTtsEnabled) && (!isTypingWithWordsMode || autoRead))
+                    preloadGoogleTtsWord(words[currentWordIndex + 1]?.english);
+                if (speechRecognition && autoRead && pronunciationCheckEnabled) {
                     // TTS 播完再开麦克风，避免录到系统朗读声；hideWord=true 防止拼写练习剧透答案
-                    onNextSpeakEnd(() => startListeningForWord(word.english, true));
+                    const owner=practiceOwner;
+                    onNextSpeakEnd(() => {
+                        if (owner && owner===practiceOwner && !owner.accessLost && word===words[currentWordIndex] &&
+                            word.wasCorrect===null && !submittedSession && (!isTypingWithWordsMode || liveTyping(typingRound)))
+                            startListeningForWord(word.english,true);
+                    });
                 }
             } else {
                 showCompletionScreen();
@@ -11045,10 +11987,12 @@ shine#发光"></textarea>
                 return;
             }
             const owner = practiceOwner;
+            pauseTypingClock();
+            const counters = isTypingWithWordsMode && typingStats ? typingSnapshot() : null;
             const spokenWords = words.filter(w=>w.pronunciation).map(w=>({
                 english:w.english, pronunciation:{...w.pronunciation}
             }));
-            const record = await savePracticeSessionToFirestore();
+            const record = await savePracticeSessionToFirestore(words,new Date(),showCompletionScreen);
             if (!record || owner!==practiceOwner) return;
             showPage('completion-section');
             const practicedWords = record.sessionWords;
@@ -11061,27 +12005,42 @@ shine#发光"></textarea>
                 ? `<br><span class="completion-max-combo">最高连击: <strong>${maxQuizCombo}</strong> 连击</span>` 
                 : '';
 
-            scoreDisplay.innerHTML = `你答对了 <strong>${score}</strong> 道题，共 <strong>${totalPracticed}</strong> 道。<br>正确率: <strong>${percentage}%</strong><br>总用时: <strong>${totalDurationSeconds.toFixed(2)}</strong> 秒<br>平均用时: <strong>${averageTimePerWord.toFixed(2)}</strong> 秒/词${comboBadgeHtml}`;
+            if (counters) {
+                scoreDisplay.innerHTML = `跟打 <strong>${totalPracticed}</strong> 遍 · 最终正确率 <strong>${percentage}%</strong>
+                    <div class="typing-meter"></div>
+                    <details class="typing-explainer">
+                        <summary>正确输入 ${counters.good} 个字符，按错 ${counters.bad} 次 · 查看详情</summary>
+                        <p>答对 ${score} 遍 · 最高连击 ${maxQuizCombo} 遍 · 总用时 ${totalDurationSeconds.toFixed(2)} 秒 · 平均每遍 ${averageTimePerWord.toFixed(2)} 秒</p>
+                        <p>跟打用时从首次输入开始，切到后台暂停。速度按每 5 个正确字符折算 1 词。无错遍数只统计没有打错的完整遍次。</p>
+                    </details>
+                    <p class="typing-explainer">重打后拼对仍算正确，不新增错题。</p>`;
+                renderTypingMeter(scoreDisplay.querySelector('.typing-meter'),counters);
+            } else {
+                scoreDisplay.innerHTML = `你答对了 <strong>${score}</strong> 道题，共 <strong>${totalPracticed}</strong> 道。<br>正确率: <strong>${percentage}%</strong><br>总用时: <strong>${totalDurationSeconds.toFixed(2)}</strong> 秒<br>平均用时: <strong>${averageTimePerWord.toFixed(2)}</strong> 秒/词${comboBadgeHtml}`;
+            }
             if (score > 0) {
-                try { playVictorySound(); } catch (e) {}
+                try { playVictorySound(counters ? typingSounds() : soundEffectsEnabled); } catch (e) {}
             }
             wrongWordsList.innerHTML = '';
             const sessionWrongWords = practicedWords.filter(word => !word.wasCorrect);
             const uniqueWrongMap = new Map();
             sessionWrongWords.forEach(w => {
-                const k = normalizeForCompare(w.english);
-                if (!uniqueWrongMap.has(k)) {
+                const k = learningQuestionKey(w), prior = uniqueWrongMap.get(k);
+                if (!prior || (!prior.accepted && validAnswerList(w.english,w.accepted))) {
                     uniqueWrongMap.set(k, w);
                 }
             });
             const uniqueSessionWrongWords = Array.from(uniqueWrongMap.values());
+            // 结算和错题展示沿用原卷。仅对下一场拼写重练合并相同的整组候选。
+            const retestWords = isListeningDictationMode || isTypingWithWordsMode
+                ? uniqueSessionWrongWords : uniqueSpellingQuestions(uniqueSessionWrongWords);
             if (uniqueSessionWrongWords.length > 0) {
                 let html = '<h3>本次错题：</h3><ul>';
                 uniqueSessionWrongWords.forEach(word => {
                     html += `<li><strong>${escapeHtml(word.english)}</strong>: ${escapeHtml(word.chinese)} (${(word.timeTakenSeconds || 0).toFixed(2)}s)</li>`;
                 });
                 wrongWordsList.innerHTML = html + '</ul>';
-            } else if (totalPracticed > 0) {
+            } else if (totalPracticed > 0 && !counters) {
                 wrongWordsList.innerHTML = '<p style="color: var(--color-success); font-weight: bold;">太棒了，全部正确！</p>';
             }
 
@@ -11109,20 +12068,23 @@ shine#发光"></textarea>
                     actionsContainer.innerHTML = `
                         <button id="retest-session-wrong-btn" class="completion-retest-btn">
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
-                            <span>趁热打铁：立即攻坚本次错题 (${uniqueSessionWrongWords.length} 词)</span>
+                            <span>趁热打铁：立即攻坚本次错题 (${retestWords.length} 题)</span>
                         </button>
                         <button id="restart-button" class="completion-home-btn">稍后练习，返回主页</button>
                     `;
                     const retestBtn = document.getElementById('retest-session-wrong-btn');
                     if (retestBtn) {
                         retestBtn.addEventListener('click', () => {
-                            startImmediateRetest(uniqueSessionWrongWords,owner);
+                            startImmediateRetest(retestWords,owner);
                         });
                     }
                     const homeBtn = document.getElementById('restart-button');
                     if (homeBtn) {
                         homeBtn.addEventListener('click', goBackToMainMenu);
                     }
+                } else if (counters) {
+                    actionsContainer.innerHTML='<button id="restart-button" class="completion-home-btn">返回主页</button>';
+                    document.getElementById('restart-button').addEventListener('click',goBackToMainMenu);
                 } else {
                     actionsContainer.innerHTML = `
                         <button id="restart-button" class="completion-retest-btn success">
@@ -11136,12 +12098,104 @@ shine#发光"></textarea>
                     }
                 }
             }
+            if (actionsContainer && counters && canFollowTyping(owner,record)) {
+                addTypingActions(actionsContainer,owner,record);
+                showTypingInsights(owner,record,counters);
+            }
             updateContinuation();
         };
 
-        checkButton.addEventListener('click', checkAnswer);
+        checkButton.addEventListener('click', () => {
+            if (typingRound) {
+                if (quizSection.classList.contains('confirm-restored')) handleTypingInput();
+                return;
+            }
+            checkAnswer();
+        });
 
-        englishInput.addEventListener('input', () => {
+        const focusTyping = () => {
+            if (!liveTyping(typingRound) || englishInput.disabled) return;
+            englishInput.focus();
+            const end = englishInput.value.length;
+            englishInput.setSelectionRange(end,end);
+        };
+        chinesePrompt.addEventListener('click',focusTyping);
+        typingReveal.addEventListener('click',()=>{
+            const round=typingRound;
+            if (!liveTyping(round) || !round.mask.size || round.phase!=='input' || round.composing) return;
+            focusTyping();
+            clearTimeout(round.revealTimer);
+            round.revealed=true;
+            promptTyping(round,round.count);
+            round.revealTimer=setTimeout(()=>{
+                if (!liveTyping(round) || round.phase!=='input' || !round.revealed) return;
+                round.revealed=false;
+                promptTyping(round,round.count);
+            },1800);
+        });
+        // 快捷键限定在当前跟打题。Tab 保留原有焦点导航，组合输入不触发动作。
+        quizSection.addEventListener('keydown',event=>{
+            const round=typingRound;
+            if (!currentTyping(round) || event.defaultPrevented || event.isComposing || round.composing ||
+                event.repeat || event.ctrlKey || event.metaKey || event.shiftKey || messageDialog.style.display==='flex') return;
+            if (round.pausedAt!==null) {
+                if (event.key==='Enter' && !event.altKey && !event.target.matches('select,#typing-reset')) {
+                    event.preventDefault();
+                    resumeTyping();
+                }
+                return;
+            }
+            if (event.key==='Escape' && !event.altKey) {
+                event.preventDefault();
+                pauseTyping();
+                return;
+            }
+            if (!event.altKey || round.phase!=='input') return;
+            const key=event.key.toLowerCase();
+            if (key==='h' && !typingReveal.hidden) {
+                event.preventDefault();
+                typingReveal.click();
+            } else if (key==='m' || key==='t') {
+                event.preventDefault();
+                if (key==='m') typingPrefs.sounds=!typingSounds();
+                else typingPrefs.meaning=!typingPrefs.meaning;
+                const saved=saveTypingPrefs();
+                const label=key==='m' ? (typingSounds()?'音效已开启':'音效已关闭') :
+                    (typingPrefs.meaning?'中文已显示':'中文已隐藏');
+                typingHint(label+(saved?'':'，本机未能保存偏好'));
+            }
+        });
+        const refreshTypingFocus = () => {
+            if (!liveTyping(typingRound) || typingRound.phase!=='input') return;
+            const {count,state} = typingProgress(typingRound.target,typingRound.input);
+            if (state==='partial') promptTyping(typingRound,count);
+        };
+        englishInput.addEventListener('focus',refreshTypingFocus);
+        englishInput.addEventListener('blur',refreshTypingFocus);
+        englishInput.addEventListener('keydown',event=>{
+            if (!typingRound || event.isComposing || typingRound.composing) return;
+            if ((event.repeat && event.key.length===1) ||
+                ['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) event.preventDefault();
+        });
+        englishInput.addEventListener('compositionstart',()=>{
+            if (typingRound) typingRound.composing = true;
+        });
+        englishInput.addEventListener('compositionend',()=>{
+            if (!typingRound?.composing) return;
+            typingRound.composing = false;
+            handleTypingInput();
+        });
+        for (const type of ['paste','drop']) englishInput.addEventListener(type,event=>{
+            if (!liveTyping(typingRound)) return;
+            event.preventDefault();
+            typingHint('请逐字跟打');
+        });
+
+        englishInput.addEventListener('input', event => {
+            if (typingRound) {
+                if (!event.isComposing) handleTypingInput();
+                return;
+            }
             if(activeDraft?.kind==='quiz')checkpoint();
             if (!isCorrectionTyping) return;
             const currentVal = normalizeForCompare(englishInput.value);
@@ -11152,6 +12206,10 @@ shine#发光"></textarea>
 
         englishInput.addEventListener('keyup', (event) => {
             if (event.key === 'Enter') {
+                if (typingRound) {
+                    if (!event.isComposing && quizSection.classList.contains('confirm-restored')) handleTypingInput();
+                    return;
+                }
                 if (isCorrectionTyping) {
                     const currentVal = normalizeForCompare(englishInput.value);
                     if (currentVal === currentTargetCorrection) {
@@ -11169,7 +12227,7 @@ shine#发光"></textarea>
 
         // 回车键在“下一题”激活时快速推进
         document.addEventListener('keydown', (event) => {
-            if (event.key === 'Enter') {
+            if (clockWarning.hidden && event.key === 'Enter' && !event.isComposing && !typingRound?.composing) {
                 const quizSection = document.getElementById('quiz-section');
                 if (quizSection && quizSection.style.display !== 'none') {
                     if (nextButton && nextButton.style.display === 'block') {
@@ -11192,7 +12250,8 @@ shine#发光"></textarea>
 
         // 听音快捷键：按下 Ctrl 键随时重播当前单词（盲默模式核心体验）
         document.addEventListener('keydown', (event) => {
-            if (event.key === 'Control') {
+            if (clockWarning.hidden && event.key === 'Control' && (!typingRound || (liveTyping(typingRound) && !typingRound.composing &&
+                !event.isComposing && !event.repeat && quizSection.contains(event.target) && messageDialog.style.display!=='flex'))) {
                 const quizSection = document.getElementById('quiz-section');
                 if (quizSection && quizSection.style.display !== 'none') {
                     if (currentWordIndex < words.length && words[currentWordIndex]?.english) {
@@ -11207,14 +12266,95 @@ shine#发光"></textarea>
             dictationModeToggleBtn.addEventListener('click', toggleListeningDictation);
         }
 
-        nextButton.addEventListener('click', () => {
-            if (submittedSession || typeof words[currentWordIndex]?.wasCorrect !== 'boolean') return;
-            currentWordIndex++;
-            showNextWord();
-            checkpoint();
+        nextButton.addEventListener('click', advanceQuiz);
+        speakAgainButton.addEventListener('click', () => {
+            if(currentWordIndex < words.length) speak(words[currentWordIndex].english);
+            focusTyping();
         });
-        speakAgainButton.addEventListener('click', () => { if(currentWordIndex < words.length) speak(words[currentWordIndex].english); });
-        backToMenuButton.addEventListener('click', showCompletionScreen);
+        const leaveDialog=document.getElementById('quiz-leave');
+        const leaveKeep=document.getElementById('leave-keep');
+        const leaveContinue=document.getElementById('leave-continue');
+        const leaveFinish=document.getElementById('leave-finish');
+        const leaveStatus=document.getElementById('leave-status');
+        let leavingQuiz=null;
+        // 只保护明确选择保留的这场练习。切换身份和撤权仍立即清屏，释放锁前等待原草稿写完。
+        const isKeepingQuizDraft=()=>leavingQuiz?.keepRequested===true &&
+            leavingQuiz.draft===activeDraft && activeDraft.owner===practiceOwner;
+        const setLeaveBusy=busy=>{
+            leaveKeep.disabled=leaveContinue.disabled=leaveFinish.disabled=busy;
+        };
+        const closeQuizLeave=()=>{
+            if(!leavingQuiz)return;
+            const {draft}=leavingQuiz;
+            leavingQuiz=null;
+            if(leaveDialog.close)leaveDialog.close();
+            else leaveDialog.removeAttribute('open');
+            quizSection.inert=false;
+            const delay=Math.max(0,performance.now()-draft.pausedAt);
+            draft.since+=delay;
+            draft.pausedAt=null;
+            wordStartTime+=delay;
+        };
+        const continueQuiz=()=>{
+            if(!leavingQuiz || leaveContinue.disabled)return;
+            closeQuizLeave();
+            startTypingClock();
+            englishInput.focus();
+        };
+        leaveDialog.addEventListener('cancel',event=>{
+            event.preventDefault();
+            continueQuiz();
+        });
+        leaveContinue.onclick=continueQuiz;
+        leaveFinish.onclick=()=>{
+            if(!leavingQuiz || leaveFinish.disabled)return;
+            closeQuizLeave();
+            return showCompletionScreen();
+        };
+        leaveKeep.onclick=async()=>{
+            const request=leavingQuiz;
+            if(!request || leaveKeep.disabled || leaveKeep.hidden)return;
+            // 在发起异步保存之前确定退出方式。失败后仍保留，直到选择继续、明确结束或释放草稿。
+            request.keepRequested=true;
+            setLeaveBusy(true);
+            leaveStatus.textContent='正在保存本机进度，请稍候。';
+            const saving=checkpoint();
+            await saving;
+            if(request!==leavingQuiz || request.draft!==activeDraft)return;
+            const {draft}=request;
+            if(!saving || !draft.persisted || draft.failed || draft.saving || draft.confirmed?.revision!==draft.revision){
+                setLeaveBusy(false);
+                leaveStatus.textContent='未能保存最新进度。输入仍在本页，请继续练习或重试保存。';
+                leaveKeep.textContent='重试保存并返回';
+                leaveContinue.focus();
+                return;
+            }
+            // 先交还这份草稿的使用权，避免返回主页时按结束练习清理它。
+            void closeDraft(takeDraft(),false);
+            goBackToMainMenu();
+        };
+        backToMenuButton.addEventListener('click',()=>{
+            if(leavingQuiz || submittedSession || isSavingSession || !clockWarning.hidden)return;
+            const draft=activeDraft, word=words[currentWordIndex];
+            const input=typingRound?.input??englishInput.value;
+            if(!draft || !word || !input || (word.wasCorrect!==null && !isCorrectionTyping))return showCompletionScreen();
+            // 仅在手动退出且仍有未提交输入时询问。等待选择的时间不计入答题用时。
+            leavingQuiz={draft,keepRequested:false};
+            pauseTypingClock();
+            draft.hasPaused=true;
+            draft.pausedAt=performance.now();
+            quizSection.inert=true;
+            setLeaveBusy(false);
+            leaveKeep.hidden=!draft.persisted;
+            leaveKeep.textContent='保留进度，返回主页';
+            leaveStatus.textContent=leaveKeep.hidden?'本机暂时无法保存进度。继续练习可保留当前输入。':
+                '本次输入和已答题目会保存在这台设备上。稍后可从主页继续，暂不计分。';
+            leaveFinish.textContent=words.some(w=>typeof w.wasCorrect==='boolean')?
+                '放弃当前输入，只结算已答题目':'放弃本次输入，返回主页';
+            if(leaveDialog.showModal)leaveDialog.showModal();
+            else leaveDialog.setAttribute('open','');
+            (leaveKeep.hidden?leaveContinue:leaveKeep).focus();
+        });
 
         // --- Flashcard Logic ---
         const startFlashcards = async () => {
@@ -11250,7 +12390,7 @@ shine#发光"></textarea>
                 if (currentQuizDetails && currentQuizDetails.practiceMode === '单词卡复习') {
                     // 标记完成，不将翻卡当成独立测试计入正确率。
                     const viewed = words.map(w => ({...w, wasCorrect:true}));
-                    await savePracticeSessionToFirestore(viewed);
+                    await savePracticeSessionToFirestore(viewed,new Date(),()=>showFlashcard(index));
                 }else void closeDraft(takeDraft(),true);
                 return;
             }
@@ -11669,23 +12809,115 @@ shine#发光"></textarea>
             }
         };
         
+        const keyFingering = {
+            'q': '左手小指', 'a': '左手小指', 'z': '左手小指',
+            'w': '左手无名指', 's': '左手无名指', 'x': '左手无名指',
+            'e': '左手中指', 'd': '左手中指', 'c': '左手中指',
+            'r': '左手食指', 'f': '左手食指', 'v': '左手食指',
+            't': '左手食指', 'g': '左手食指', 'b': '左手食指',
+            'y': '右手食指', 'h': '右手食指', 'n': '右手食指',
+            'u': '右手食指', 'j': '右手食指', 'm': '右手食指',
+            'i': '右手中指', 'k': '右手中指',
+            'o': '右手无名指', 'l': '右手无名指',
+            'p': '右手小指'
+        };
+        // 与 A–Z 共用指法。专项只持有本次对比序列，不开新词汇场次，也不参加排行榜。
+        const startLetterDrill = (rows,current,trigger) => {
+            if (typingUI('drill')) return;
+            const sequence=typingDrill(rows);
+            const panel=document.createElement('section');
+            panel.id='typing-drill';
+            panel.tabIndex=-1;
+            panel.setAttribute('aria-label','易错字母专项练习');
+            panel.innerHTML='<h2>易错字母专项</h2>'+
+                '<p id="drill-progress"></p><div id="drill-strip" aria-hidden="true"></div>'+
+                '<p id="drill-hint" role="status"></p><div id="drill-keys"></div>'+
+                '<p>按键盘或点按字母练习。本次不计入词汇成绩和排行榜。</p>'+
+                '<div class="typing-break-actions"><button type="button" id="typing-drill-back">返回跟打结果</button>'+
+                '<button type="button" id="drill-again" hidden>再练一次</button></div>';
+            const keyboard=panel.querySelector('#drill-keys'), strip=panel.querySelector('#drill-strip');
+            const progress=panel.querySelector('#drill-progress'), hint=panel.querySelector('#drill-hint');
+            const again=panel.querySelector('#drill-again'), back=panel.querySelector('#typing-drill-back');
+            const keys=new Map();
+            let index=0, errors=0;
+            const draw=()=>{
+                const target=sequence[index];
+                progress.textContent='已完成 '+index+' / '+sequence.length+' 键 · 误按 '+errors+' 次';
+                strip.replaceChildren();
+                hint.classList.remove('drill-miss');
+                again.hidden=!!target;
+                keyboard.hidden=!target;
+                if (!target) {
+                    strip.textContent='练习完成';
+                    hint.textContent='按键准确率 '+typingAccuracyText(index*100/(index+errors),errors);
+                    again.focus();
+                    return;
+                }
+                const start=Math.max(0,index-3);
+                sequence.slice(start,index+6).forEach((key,n)=>{
+                    const glyph=document.createElement('span');
+                    glyph.textContent=key.toUpperCase();
+                    glyph.className=start+n===index?'current':start+n<index?'done':'';
+                    strip.append(glyph);
+                });
+                for (const [key,button] of keys) button.classList.toggle('target-key',key===target);
+                hint.textContent='请按 '+target.toUpperCase()+' · '+keyFingering[target];
+            };
+            const answer=key=>{
+                if (!current() || !panel.isConnected || !sequence[index]) return;
+                const target=sequence[index];
+                if (key===target) {
+                    index++;
+                    draw();
+                } else {
+                    errors++;
+                    draw();
+                    hint.classList.add('drill-miss');
+                    hint.textContent='按成了 '+key.toUpperCase()+'，请用'+keyFingering[target]+'按 '+target.toUpperCase();
+                }
+            };
+            for (const line of ['qwertyuiop','asdfghjkl','zxcvbnm']) {
+                const row=document.createElement('div');
+                for (const key of line) {
+                    const button=document.createElement('button');
+                    button.type='button';
+                    button.textContent=key.toUpperCase();
+                    button.dataset.key=key;
+                    button.onclick=()=>answer(key);
+                    keys.set(key,button);
+                    row.append(button);
+                }
+                keyboard.append(row);
+            }
+            back.onclick=()=>{
+                if (!current() || !panel.isConnected) return;
+                panel.remove();
+                completionSection.classList.remove('drilling');
+                trigger.focus();
+            };
+            again.onclick=()=>{
+                if (!current()) return;
+                index=errors=0;
+                draw();
+                panel.focus();
+            };
+            panel.onkeydown=event=>{
+                if (event.repeat || event.isComposing || event.ctrlKey || event.altKey || event.metaKey ||
+                    messageDialog.style.display==='flex') return;
+                if (event.key==='Escape') { event.preventDefault(); back.click(); }
+                else if (/^[a-zA-Z]$/.test(event.key)) {
+                    event.preventDefault();
+                    answer(event.key.toLowerCase());
+                }
+            };
+            completionSection.classList.add('drilling');
+            completionSection.append(panel);
+            draw();
+            panel.focus();
+        };
         const showTypingSummaryAndExit = () => {
             isTypingPracticeActive = false;
             document.removeEventListener('keydown', handleTypingKeyPress);
-            
-            const keyFingering = {
-                'q': '左手小指', 'a': '左手小指', 'z': '左手小指',
-                'w': '左手无名指', 's': '左手无名指', 'x': '左手无名指',
-                'e': '左手中指', 'd': '左手中指', 'c': '左手中指',
-                'r': '左手食指', 'f': '左手食指', 'v': '左手食指',
-                't': '左手食指', 'g': '左手食指', 'b': '左手食指',
-                'y': '右手食指', 'h': '右手食指', 'n': '右手食指',
-                'u': '右手食指', 'j': '右手食指', 'm': '右手食指',
-                'i': '右手中指', 'k': '右手中指',
-                'o': '右手无名指', 'l': '右手无名指',
-                'p': '右手小指'
-            };
-
             const errorRates = [];
             for (const char in typingSessionStats.totalPresses) {
                 const total = typingSessionStats.totalPresses[char];
@@ -11889,8 +13121,8 @@ shine#发光"></textarea>
                 const wrongMap = new Map();
                 filtered.forEach(s => s.sessionWords?.forEach(w => {
                     if (w.wasCorrect === false && w.english) {
-                        wrongMap.set(normalizeForCompare(w.english), {
-                            english: w.english.trim(),
+                        wrongMap.set(learningWordKey(w.english), {
+                            english: (practiceEnglish(w.english) ?? w.english).trim(),
                             chinese: (w.chinese || '').trim()
                         });
                     }
@@ -12017,7 +13249,7 @@ shine#发光"></textarea>
 
         const showSbCompletion = async () => {
             if (submittedSession) return;
-            const record = await savePracticeSessionToFirestore(sbQuizData);
+            const record = await savePracticeSessionToFirestore(sbQuizData,new Date(),showSbCompletion);
             if (!record) return;
             const pct = Math.round(record.accuracy * 100);
             const comboHtml = maxQuizCombo >= 2 ? `<div class="completion-max-combo" style="margin-top: 8px;">最高连击: <strong>${maxQuizCombo}</strong> 连击</div>` : '';
@@ -12040,19 +13272,23 @@ shine#发光"></textarea>
             showNextSentence();
             checkpoint();
         });
-        sbBackToMenuButton.addEventListener('click', async () => {
+        const leaveSentencePractice=async()=>{
             if (submittedSession) return;
             const owner=practiceOwner;
-            await savePracticeSessionToFirestore(sbQuizData);
-            if(owner===practiceOwner)goBackToMainMenu();
-        });
+            await savePracticeSessionToFirestore(sbQuizData,new Date(),leaveSentencePractice);
+            if(owner===practiceOwner && clockWarning.hidden)goBackToMainMenu();
+        };
+        sbBackToMenuButton.addEventListener('click',leaveSentencePractice);
 
 
         const goBackToMainMenu = () => {
             if (isSavingSession) return;
-            void closeDraft(takeDraft(),!practiceOwner?.accessLost);
+            const discardDraft=clockWarning.hidden && !practiceOwner?.accessLost;
+            void closeDraft(takeDraft(),discardDraft);
             if(worksheet)clearWorksheet();
             submittedSession = null;
+            typingStats=typingStartedAt=null;
+            clearTypingActions();
             showPage('setup-section');
             ++ownerCheck;
             progressText.textContent='';
@@ -12179,6 +13415,7 @@ shine#发光"></textarea>
         };
 
         // --- 看词打字每个单词重复次数控制器 ---
+        let progressiveTyping = readPreference('progressiveTyping') === 'true';
         let typingWordsRepetitionCount = parseInt(readPreference('typingWordsRepetitionCount') || '3', 10);
         if (isNaN(typingWordsRepetitionCount) || typingWordsRepetitionCount < 1) {
             typingWordsRepetitionCount = 3;
@@ -12195,6 +13432,14 @@ shine#发光"></textarea>
             ['library', 'custom', 'wrong'].forEach(seg => {
                 const box = document.getElementById(`hub-${seg}-repetition-box`);
                 if (!box) return;
+                const mask = box.querySelector('.hub-typing-mask');
+                if (mask) {
+                    const toggle = mask.querySelector('input');
+                    toggle.disabled = currentCount===1;
+                    toggle.checked = currentCount>1 && progressiveTyping;
+                    mask.querySelector('small').textContent = currentCount===1 ? '选 2 遍或更多即可开启' :
+                        currentCount===2 ? '第一遍看全词，第二遍只留首字母' : '第一遍看全词，逐遍隐藏，最后只留首字母';
+                }
 
                 const pills = box.querySelectorAll('.hub-rep-pill');
                 const customInput = box.querySelector('.hub-rep-input');
@@ -12244,6 +13489,15 @@ shine#发光"></textarea>
                 const box = document.getElementById(`hub-${seg}-repetition-box`);
                 if (!box) return;
 
+                const mask = document.createElement('label');
+                mask.className = 'hub-typing-mask';
+                mask.innerHTML = '<span><input type="checkbox">渐进隐藏字母</span><small></small>';
+                mask.querySelector('input').addEventListener('change',event=>{
+                    progressiveTyping = event.target.checked;
+                    rememberPreference('progressiveTyping', String(progressiveTyping));
+                    updateAllRepetitionBoxesUI();
+                });
+                box.append(mask);
                 const pills = box.querySelectorAll('.hub-rep-pill');
                 const customInput = box.querySelector('.hub-rep-input');
                 const customUnit = box.querySelector('.hub-rep-input-unit');
@@ -12302,6 +13556,7 @@ shine#发光"></textarea>
 
             // 更新“看词打字”专属重复次数设置条可见性
             updateTypingRepetitionBoxVisibility(segmentId, modeId);
+            if(segmentId==='wrong')updateWrongWordsMasterCheckbox();
 
             updateStartButtonState();
         };
@@ -12354,7 +13609,7 @@ shine#发光"></textarea>
                 const wrongModeLabel = HUB_MODE_LABELS[wrongMode] || '攻坚';
                 const repCount = getTypingWordsRepetitionCount();
                 const repSuffix = (wrongMode === 'typing-words' && repCount > 1) ? ` · 每词 ${repCount} 遍` : '';
-                const selection=selectedWrongWords();
+                const selection=selectedWrongWords(wrongMode);
                 const canStartWrong=selection.count>0;
                 hubWrongLaunchBtn.disabled = !canStartWrong;
                 document.getElementById('hub-wrong-sheet').disabled=!canStartWrong;
@@ -12509,8 +13764,14 @@ shine#发光"></textarea>
             sheetUI('config').inert=false;
         };
         const closeWorksheetPreview=()=>{
-            const source=worksheet?.source;
+            const {source,owner,fromTyping}=worksheet;
             clearWorksheet();
+            if (fromTyping) {
+                if (!canFollowTyping(owner,fromTyping)) return goBackToMainMenu();
+                showPage('completion-section');
+                document.getElementById('typing-sheet')?.focus();
+                return;
+            }
             showPage('setup-section');
             document.getElementById('hub-'+source+'-sheet')?.focus();
         };
@@ -12521,7 +13782,7 @@ shine#发光"></textarea>
             sheetUI('config').hidden=!preview;
             sheetUI('exam').hidden=!answering;
             sheetUI('result').hidden=stage!=='result';
-            sheetUI('back').textContent=preview?'返回选词':answering?'暂存并退出':'返回首页';
+            sheetUI('back').textContent=preview?(worksheet.fromTyping?'返回跟打结果':'返回选词'):answering?'暂存并退出':'返回首页';
             sheetUI('back').disabled=false;
             sheetUI('submit').disabled=false;
             sheetNotice('');
@@ -12549,7 +13810,8 @@ shine#发光"></textarea>
             const rows=document.createDocumentFragment();
             items.forEach((item,index)=>{
                 const row=document.createElement('tr');
-                const number=sheetText('td',index+1), prompt=sheetText('td',item.chinese);
+                const meaning=exam ? questionMeaning(practiceQuestion(item) ?? item) : item.chinese;
+                const number=sheetText('td',index+1), prompt=sheetText('td',meaning);
                 const cell=document.createElement('td');
                 if(exam){
                     const input=document.createElement('input');
@@ -12560,7 +13822,7 @@ shine#发光"></textarea>
                     input.setAttribute('autocorrect','off');
                     input.enterKeyHint=index===items.length-1?'done':'next';
                     input.dataset.index=String(index);
-                    input.setAttribute('aria-label','第 '+(index+1)+' 题，'+item.chinese);
+                    input.setAttribute('aria-label','第 '+(index+1)+' 题，'+meaning);
                     input.value=item.response;
                     cell.append(input);
                 }else if(preview){
@@ -12597,18 +13859,20 @@ shine#发光"></textarea>
             s.items=s.order.slice(0,count);
             renderWorksheet();
         };
-        const openWorksheet=(source,owner,input)=>{
-            if(worksheet || practiceOwner || !ownProfile(owner) || switchingSpace)return;
+        const openWorksheet=(source,owner,input,fromTyping=null)=>{
+            if(worksheet || !ownProfile(owner) || switchingSpace ||
+                (fromTyping ? !canFollowTyping(owner,fromTyping) : !!practiceOwner))return;
             const {questions,missing,duplicates}=prepareWorksheet(input);
             const omitted=missing.length?'缺少有效中英文，未出题 '+missing.length+' 词（'+
-                missing.slice(0,6).map(m=>m.english || '第 '+(m.index+1)+' 个词').join('、')+(missing.length>6?'等':'')+'）。':'';
+                missing.slice(0,6).map(m=>(m.english || '第 '+(m.index+1)+' 个词')+(m.reason?'，'+m.reason:'')).join('、')+
+                (missing.length>6?'等':'')+'）。':'';
             if(!questions.length)return showMessage(escapeHtml(omitted+'请先补全英文和中文释义。'));
-            worksheet={stage:'preview',source,owner,questions,order:[...questions],output:'pdf',key:false};
+            worksheet={stage:'preview',source,owner,fromTyping,questions,order:[...questions],output:'pdf',key:false};
             sheetUI('name').value='英语单词默写';
             sheetUI('count').max=String(questions.length);
-            sheetUI('count').value=String(Math.min(20,questions.length));
+            sheetUI('count').value=String(fromTyping ? questions.length : Math.min(20,questions.length));
             sheetUI('reset').hidden=true;
-            const label={library:'系统词库',custom:'新词录入',wrong:'错题攻坚'}[source];
+            const label=fromTyping?'本轮跟打':{library:'系统词库',custom:'新词录入',wrong:'错题攻坚'}[source];
             sheetUI('source').textContent=label+'可出 '+questions.length+' 题。'+
                 (duplicates.length?'已合并 '+duplicates.length+' 条重复词。':'')+
                 (questions.some(q=>q.accepted.length>1)?'相同释义合为一题，任一对应词均算正确。':'')+omitted;
@@ -12639,6 +13903,7 @@ shine#发光"></textarea>
         sheetUI('generate').addEventListener('click',async()=>{
             const s=worksheet;
             if(s?.stage!=='preview' || s.busy || !ownProfile(s.owner) || !s.items.length)return;
+            if(s.fromTyping && !canFollowTyping(s.owner,s.fromTyping))return;
             s.busy=true;
             sheetUI('back').disabled=true;
             sheetUI('config').inert=true;
@@ -12658,7 +13923,9 @@ shine#发光"></textarea>
                     link.remove();
                     setTimeout(()=>URL.revokeObjectURL(url),30000);
                 }else{
-                    if(!await verifyPracticeOwner(s.owner) || worksheet!==s || !beginSession(s.owner,s.items))return;
+                    if(!await verifyPracticeOwner(s.owner) || worksheet!==s ||
+                        (s.fromTyping && !canFollowTyping(s.owner,s.fromTyping)) || !beginSession(s.fromTyping?{...s.owner}:s.owner,s.items))return;
+                    isTypingWithWordsMode=isListeningDictationMode=false;
                     currentQuizDetails={practiceMode:'看中文写单词试卷',source:s.source,mode:'spelling'};
                     words=s.items.map(q=>({...q,response:'',wasCorrect:null,timeTakenSeconds:null}));
                     s.stage='starting';
@@ -12716,10 +13983,17 @@ shine#发光"></textarea>
             worksheetSection.inert=true;
             try{
                 const draft=activeDraft;
-                await checkpoint();
+                if(draft?.saving)await draft.flushing;
                 if(worksheet!==s || !draft || draft!==activeDraft)return;
+                if(!draft.failed)await checkpoint();
+                if(worksheet!==s || draft!==activeDraft)return;
                 if(draft.failed || !draft.persisted){
                     if(window.confirm('最新答案未能暂存。确定离开并放弃本页的更改吗？已保存的旧草稿将保留。')){
+                        // 只撤销本页未提交的更改。释放锁前完成，避免首页把刚放弃的答案补回。
+                        if(draft.hasTail && !clearTail(draft.id)){
+                            sheetNotice('未能清除本页暂存，仍保留当前答案。请留在本页继续答题。');
+                            return;
+                        }
                         await closeDraft(takeDraft(),false);
                         if(worksheet===s)goBackToMainMenu();
                     }else sheetNotice('未能暂存，请留在本页继续答题。');
@@ -12794,7 +14068,7 @@ shine#发光"></textarea>
                     if(epoch===authEpoch)hideLoader();
                 }
             } else if (source === 'wrong') {
-                const selection=selectedWrongWords(mode==='worksheet');
+                const selection=selectedWrongWords(mode);
                 if (!selection.count) {
                     showMessage('请至少勾选一个包含错题的历史会话。');
                     return;
@@ -12860,7 +14134,6 @@ shine#发光"></textarea>
                                 ? (repCount > 1 ? `系统词库 (看词打字·每词${repCount}遍)` : '系统词库 (看词打字)')
                                 : (repCount > 1 ? `新词录入 (看词打字·每词${repCount}遍)` : '新词录入 (看词打字)'))
                     };
-                    preloadWordMetadata(words);
                     return startQuiz(repCount);
                 case 'flashcard':
                     return startFlashcards();
@@ -12873,12 +14146,15 @@ shine#发光"></textarea>
         // 选择范围属于整个档案，不能靠已经渲染的复选框推算。
         const wrongPageSize=50;
         let wrongWordsSelectionCache=null, wrongVisible=wrongPageSize;
-        const selectionSummaries=new WeakMap();
-        const selectedWrongWords=(forSheet=false)=>{
+        const selectionSummaries=new WeakMap(), typingSelections=new WeakMap(), spellingSelections=new WeakMap();
+        const selectedWrongWords=mode=>{
             const groups=currentWrongSessions(), ids=wrongWordsSelectionCache;
-            const cached=selectionSummaries.get(groups);
+            const forSheet=mode==='worksheet', typing=mode==='typing-words';
+            const spelling=mode==='spelling';
+            const cache=typing?typingSelections:spelling?spellingSelections:selectionSummaries;
+            const cached=cache.get(groups);
             if(!forSheet && cached && cached.ids===ids)return cached;
-            const words=new Map(), sheetWords=[];
+            const words=new Map(), rows=[], explicit=new Set();
             let count=0;
             if(ids?.size)for(const session of groups){
                 if(!ids.has(session.id))continue;
@@ -12886,26 +14162,37 @@ shine#发光"></textarea>
                 for(const word of session.sessionWords){
                     if(word.wasCorrect!==false || !word.english)continue;
                     const {english,chinese,accepted}=word;
-                    if(forSheet){
-                        // 先还原选中场次的所有题面，再由 prepareWorksheet 按中文合题、同题答案去重。
-                        // 旧记录没有候选列表，或列表与错题原词不符时，只采用已保存的原词。
-                        const answers=Array.isArray(accepted) && accepted[0]===english &&
-                            accepted.every(a=>typeof a==='string' && normalizeWordText(a)) ? accepted : [english];
-                        for(const answer of answers)sheetWords.push({english:answer,chinese});
+                    const answers=validAnswerList(english,accepted)?accepted:[english];
+                    if(forSheet || typing){
+                        // 与直接出卷使用同一批候选，跟打按词义对去重，不把其他练习的题数一起改变。
+                        for(const answer of answers)rows.push({english:answer,chinese});
+                    }else if(spelling && spellingGroup(word)){
+                        // 同一词头可以有不同的明确答案组，先收齐再按整组去重。
+                        explicit.add(learningQuestionKey(word));
+                        rows.push({english,chinese,accepted:[...answers]});
                     }else{
-                        words.set(normalizeForCompare(english),{english,chinese});
+                        const key=learningWordKey(english), prior=words.get(key);
+                        // 新的多答案题不应被更早、没有候选的同题记录覆盖。
+                        if(prior?.accepted && prior.chinese===chinese)continue;
+                        words.set(key,{english,chinese,...(answers.length>1?{accepted:[...answers]}:{})});
                     }
                 }
             }
-            if(forSheet)return {ids,count,words:sheetWords};
-            const result={ids,count,words:[...words.values()]};
-            selectionSummaries.set(groups,result);
+            if(forSheet)return {ids,count,words:rows};
+            let items=[...words.values()];
+            if (typing) items=uniqueTypingWords(rows);
+            if (spelling && rows.length) {
+                const single=items.filter(w=>!explicit.has(learningQuestionKey(w)));
+                items=uniqueSpellingQuestions([...rows,...single]);
+            }
+            const result={ids,count,words:items};
+            cache.set(groups,result);
             return result;
         };
 
         const updateWrongWordsMasterCheckbox = () => {
             const total=currentWrongSessions().length;
-            const {count,words}=selectedWrongWords();
+            const {count,words}=selectedWrongWords(hubModePreferences.wrong);
             document.getElementById('hub-wrong-stat-tag').textContent=total
                 ? `已选 ${count}/${total} 组 (共 ${words.length} 词)` : '暂无历史会话';
             const master=document.getElementById('hub-wrong-select-all-cb');
@@ -13423,7 +14710,6 @@ shine#发光"></textarea>
             words = repeatedWords; // Overwrite the global words array for this quiz session
 
             isTypingWithWordsMode = true;
-            preloadWordMetadata(words);
             startQuiz(repetitionCount);
         });
 
@@ -14229,7 +15515,7 @@ shine#发光"></textarea>
                 }
                 if (session.sessionWords && Array.isArray(session.sessionWords)) {
                     session.sessionWords.forEach(w => {
-                        distinctWords.add(normalizeForCompare(w.english));
+                        distinctWords.add(learningWordKey(w.english));
                         totalWords++;
                         day.words++;
                         modeStat.words++;
@@ -14242,27 +15528,7 @@ shine#发光"></textarea>
             });
 
             // === 单词级别统计（仅正式练习用于掌握度）===
-            const formalWordStats = new Map(); // key -> { english, chinese, errorCount, totalCount, lastPracticeDate }
-            const allWordLastSeen = new Map();  // key -> Date（含错题练习，用于衰减）
-
-            formalSessions.forEach(session => {
-                const d = parseSessionDate(session);
-                if (!d || isNaN(d.getTime())) return;
-                if (!session.sessionWords || !Array.isArray(session.sessionWords)) return;
-                session.sessionWords.forEach(w => {
-                    const key = normalizeForCompare(w.english);
-                    if (!key) return;
-                    if (!formalWordStats.has(key)) {
-                        formalWordStats.set(key, { english: w.english, chinese: w.chinese, errorCount: 0, totalCount: 0, lastPracticeDate: d });
-                    }
-                    const ws = formalWordStats.get(key);
-                    ws.totalCount++;
-                    if (w.chinese && !ws.chinese) ws.chinese = w.chinese;
-                    if (!w.wasCorrect) ws.errorCount++;
-                    if (d > ws.lastPracticeDate) ws.lastPracticeDate = d;
-                    allWordLastSeen.set(key, ws.lastPracticeDate);
-                });
-            });
+            const allWordLastSeen = new Map([...recallHistory].map(([key,stat])=>[key,stat.lastPracticeDate]));
 
             // 错题练习也更新 lastSeen（影响衰减速度，不影响正确率）
             drillSessions.forEach(session => {
@@ -14270,7 +15536,7 @@ shine#发光"></textarea>
                 if (!d || isNaN(d.getTime())) return;
                 if (!session.sessionWords || !Array.isArray(session.sessionWords)) return;
                 session.sessionWords.forEach(w => {
-                    const key = normalizeForCompare(w.english);
+                    const key = learningWordKey(w.english);
                     if (!key) return;
                     const existing = allWordLastSeen.get(key);
                     if (!existing || d > existing) allWordLastSeen.set(key, d);
@@ -14281,14 +15547,14 @@ shine#发光"></textarea>
             for (const session of sessions) {
                 if (isIndependentRecall(session) || isDrill(session)) continue;
                 for (const w of session.sessionWords) {
-                    const key = normalizeForCompare(w.english);
+                    const key = learningWordKey(w.english);
                     if (key && !recallHistory.has(key) && !pendingRecall.get(key)?.chinese) pendingRecall.set(key,w);
                 }
             }
 
             // === 动态掌握度计算 ===
             const mastered = [], learning = [], weak = [];
-            formalWordStats.forEach((ws, key) => {
+            recallHistory.forEach((ws, key) => {
                 const accuracy = ws.totalCount > 0 ? (ws.totalCount - ws.errorCount) / ws.totalCount : 0;
                 const lastSeen = allWordLastSeen.get(key) || ws.lastPracticeDate;
                 const daysSinceAnyPractice = daysBetween(lastSeen, now);
@@ -14306,7 +15572,7 @@ shine#发光"></textarea>
                     decayedScore
                 };
 
-                if (decayedScore >= 0.85 && daysSinceAnyPractice <= 7 && recallHistory.get(key)?.stage >= 2) {
+                if (decayedScore >= 0.85 && daysSinceAnyPractice <= 7 && ws.stage >= 2) {
                     mastered.push(entry);
                 } else if (decayedScore >= 0.40) {
                     learning.push(entry);
@@ -14415,15 +15681,17 @@ shine#发光"></textarea>
             </div>`;
 
             // 2. 正确率趋势折线图
-            const {selected,missing}=data.practice;
-            if(selected.length || missing.length) {
+            const {selected,missing,needsCheck}=data.practice;
+            if(selected.length || missing.length || needsCheck.length) {
                 html+='<div class="analysis-section analysis-next"><h3>下一次练习</h3>';
                 if(selected.length){
                     const reasons=[...new Set(selected.map(w=>w.reason))];
+                    const mixed=new Set(selected.map(w=>learningWordKey(w.english))).size<selected.length;
                     html+=`<p>${reasons.map(reason=>reason+' '+selected.filter(w=>w.reason===reason).length+' 个').join(' · ')}</p>
-                        <p class="analysis-words" lang="en">${selected.map(w=>escapeHtml(w.english)).join(' · ')}</p>
-                        <button type="button" id="analysis-start">看中文拼写 · ${selected.length} 词</button>`;
+                        <p class="analysis-words">${selected.map(w=>escapeHtml(w.english)+(mixed?'（'+escapeHtml(w.chinese)+'）':'')).join(' · ')}</p>
+                        <button type="button" id="analysis-start">看中文拼写 · ${selected.length} ${mixed?'题':'词'}</button>`;
                 }
+                html+=reviewCheckList(needsCheck);
                 if(missing.length)html+=`<p class="sync-hint">另有 ${missing.length} 个词缺少中文提示，未加入本次拼写。涉及 ${missing.slice(0,5).map(escapeHtml).join('、')}</p>`;
                 html+='</div>';
             }
@@ -15371,6 +16639,7 @@ shine#发光"></textarea>
         initSchemeCHub();
         updatePracticeModeDisplay();
         updateStartButtonState();
+        document.getElementById('module-warning').remove();
     </script>
 </body>
 </html>

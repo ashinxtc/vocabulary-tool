@@ -15,6 +15,7 @@ const authPath=resolve(toolDir,'lib/emulator/auth/server.js');
 if(!existsSync(authPath))throw Error('请用 VOCAB_FIREBASE_TOOLS 指向本机 firebase-tools 目录。');
 const {createApp}=require(authPath);
 const servers=[];
+const pendingProxy=new Set();
 const listen=async app=>{
     const server=createServer(app).listen(0,host);
     await once(server,'listening');
@@ -95,7 +96,14 @@ try {
             const {action,data}=req.body;
             if (['syncAccess','syncInvite','syncDevices','syncRevoke','syncLabel','archiveProfile','manageProfile','manageVocabulary','typingScore','dictionary','importVocabulary'].includes(action) ||
                 (action==='extractText' && ['text/plain','text/csv'].includes(data.mimeType) && /\.(txt|csv|tsv)$/i.test(data.fileName))) {
-                return await geminiProxy(req,res);
+                // 词典预取可能在关页后仍执行。云函数的 CORS 回调异步结束，以真实响应为准。
+                const {promise,resolve}=Promise.withResolvers();
+                pendingProxy.add(promise);
+                const done=()=>{pendingProxy.delete(promise);resolve();};
+                const send=res.json;
+                res.json=obj=>{done();return send(obj);};
+                try{return await geminiProxy(req,res);}
+                catch(error){done();throw error;}
             }
             await auth.verifyIdToken((req.get('Authorization') || '').replace(/^Bearer /,''));
             if (['exampleSentenceDeepSeek','flashcardData','exampleSentence'].includes(action))return res.json({success:true,data:{word:data.word,englishSentence:'Example',chineseSentence:'例句'}});
@@ -115,8 +123,8 @@ try {
     const local=new Set([origin,'http://'+authHost,'http://'+host+':'+fire.port]);
     browser=await chromium.launch({channel:process.env.VOCAB_CHANNEL || 'chrome',headless:true});
     console.log('Browser '+browser.version()+' / '+projectId);
-    const open=async(viewport)=>{
-        const context=await browser.newContext({viewport,locale:'zh-CN',serviceWorkers:'block'});
+    const open=async(viewport,{hasTouch=false,isMobile=false}={})=>{
+        const context=await browser.newContext({viewport,hasTouch,isMobile,locale:'zh-CN',serviceWorkers:'block'});
         await context.route('**/*',route=>{
             const url=new URL(route.request().url());
             if (local.has(url.origin))return route.continue();
@@ -138,6 +146,7 @@ try {
     throw err;
 } finally {
     await browser?.close();
+    await Promise.all(pendingProxy);
     if(admin)await require('firebase-admin/app').deleteApp(admin);
     for (const server of servers){
         server.closeAllConnections();

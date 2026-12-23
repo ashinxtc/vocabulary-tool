@@ -1,5 +1,5 @@
-import {timeMs} from './learning-data.mjs';
-import {normalizeWordText} from './practice-input.mjs';
+import {timeMs} from './learning-data.mjs?v=quiz7';
+import {normalizeWordText,validAnswerList,practiceQuestion} from './practice-input.mjs?v=quiz7';
 
 // 预留逐词字段和拼写、听写的实际作答模式。每项包含字段名、类型和映射开销，
 // 每份文档另留路径、汇总、时间戳和分段元数据的空间。
@@ -216,18 +216,24 @@ const duration=value=>Number.isFinite(value) && value>=0;
 export const sameDraftOwner=(a,b)=>['userId','path','profileId'].every(k=>validText(a?.[k]) && a[k]===b?.[k]);
 export const validDraftId=id=>typeof id==='string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id);
 
-// 不根据昵称猜测档案。题面、游标或作答缺失时停止恢复，原件留在本机。
-export function decodePracticeDraft({summary:s,paper:p,steps},owner,id){
+// 老页面会拒绝未识别的题型。显式声明支持版本，防止旧入口恰好加载了新解码器。
+export const quizDraftKind='quiz-v2';
+export function decodePracticeDraft({summary:s,paper:p,steps},owner,id,supportedQuiz='quiz'){
     const check=ok=>{if(!ok)throw Error('未能核对练习进度，已保留本机草稿。');};
     check(validDraftId(id) && s?.id===id && p?.id===id && sameDraftOwner(s.owner,owner) &&
         sameDraftOwner(p.owner,owner) && validText(p.owner.profileName) && s.kind===p.kind);
+    if(p.kind===quizDraftKind){
+        check(supportedQuiz===quizDraftKind);
+        p={...p,kind:'quiz'};
+        s={...s,kind:'quiz'};
+    }
     const {kind,questions,details}=p;
     const cards=kind==='cards', sheet=kind==='worksheet', choice=kind==='mcq' || kind==='sentence';
     check((cards || sheet || choice || kind==='quiz') && validText(details?.practiceMode));
     check(details.source==null || typeof details.source==='string');
     const mode=details.mode;
     if(sheet)check(mode==='spelling' && details.practiceMode==='看中文写单词试卷' &&
-        ['library','custom','wrong'].includes(details.source) && validText(p.title) && p.title.length<=40);
+        ['library','custom','wrong','review','typing-words'].includes(details.source) && validText(p.title) && p.title.length<=40);
     else if(kind==='sentence')check(mode==='sentence-blank');
     else if(kind==='mcq')check(mode==null || mode==='mcq');
     else if(cards)check((mode==null || mode==='flashcard') && ['单词卡预习','单词卡复习'].includes(details.practiceMode));
@@ -245,14 +251,13 @@ export function decodePracticeDraft({summary:s,paper:p,steps},owner,id){
     check(cursor?.index===s.index && cursor.revision===s.revision && Number.isSafeInteger(s.revision) && s.revision>0 &&
         duration(cursor.elapsed) && duration(cursor.questionMs) && typeof cursor.input==='string' &&
         typeof cursor.listening==='boolean' && typeof cursor.correcting==='boolean');
-    const items=questions.map(q=>{
+    const items=questions.map((q,index)=>{
         check(validText(q?.english) && (q.chinese===null || typeof q.chinese==='string'));
         const item={english:q.english,chinese:q.chinese,wasCorrect:null,timeTakenSeconds:null};
-        if(sheet){
-            check(validText(q.chinese) && Array.isArray(q.accepted) && q.accepted[0]===q.english &&
-                q.accepted.every(validText) && new Set(q.accepted.map(draftWord)).size===q.accepted.length);
+        if(sheet || (kind==='quiz' && !p.typing && q.accepted!==undefined)){
+            check(validText(q.chinese) && validAnswerList(q.english,q.accepted));
             item.accepted=[...q.accepted];
-            item.response='';
+            if(sheet)item.response='';
         }
         if(choice){
             if(kind==='mcq'){
@@ -265,6 +270,10 @@ export function decodePracticeDraft({summary:s,paper:p,steps},owner,id){
             }
             const labels=item.options ?? item.mcOptions.map(o=>o.english);
             check(labels.length===4 && new Set(labels.map(draftWord)).size===4 && labels.map(draftWord).includes(draftWord(item.english)));
+        }
+        // 已经判分的旧题仍用开场原件。未答题和升级后才判分的题使用同一份练习副本。
+        if(kind==='quiz' && (!results[index] || results[index].answerFormat===2)){
+            return practiceQuestion(item) ?? item;
         }
         return item;
     });
@@ -299,6 +308,10 @@ export function decodePracticeDraft({summary:s,paper:p,steps},owner,id){
         }else if(!p.typing){
             check(['spelling','dictation'].includes(step.answerMode));
             item.answerMode=step.answerMode;
+            if(item.accepted?.length>1 && step.wasCorrect && step.answerMode==='spelling'){
+                check(item.accepted.includes(step.selected));
+                item.selected=item.english=step.selected;
+            }
         }
         item.wasCorrect=step.wasCorrect;
         item.timeTakenSeconds=step.timeTakenSeconds;
@@ -306,4 +319,50 @@ export function decodePracticeDraft({summary:s,paper:p,steps},owner,id){
     }
     if(cursor.correcting)check(kind==='quiz' && items[s.index].wasCorrect===false);
     return {summary:s,paper:p,items,cursor,score,combo,best};
+}
+
+// 仅在持有场次锁时调用。旧页面可能只提交了最新游标，落下同一批里更早的一题。
+export function mergeDraftTail(saved,tail,owner,id,supportedQuiz) {
+    const prior=saved.summary;
+    const {revision,updatedAt,index,answered,cursor,updates,writer=null}=tail;
+    const conflict=()=>{
+        throw Object.assign(Error('本页暂存与本机草稿不一致，已保留两份进度。请核对原标签页，暂勿放弃草稿。'),{code:'draft-conflict'});
+    };
+    if(!sameDraftOwner(prior?.owner,owner) || prior.id!==id || !Number.isSafeInteger(revision) ||
+        revision<1 || !Array.isArray(updates) || !Number.isFinite(updatedAt))conflict();
+    // 不用本页的旧分支覆盖另一页续练的新输入。没有标记的旧草稿仍可按原格式继续。
+    const sameWriter=writer===(prior.writer??null);
+    if(revision<prior.revision){
+        if(!sameWriter)conflict();
+        return null;
+    }
+    if(revision===prior.revision){
+        if(!sameWriter || prior.updatedAt!==updatedAt || prior.index!==index || prior.answered!==answered ||
+            JSON.stringify(saved.steps[0])!==JSON.stringify(cursor))conflict();
+    }else if(!sameWriter && (tail.baseRevision!==prior.revision || tail.baseWriter!==(prior.writer??null)))conflict();
+
+    const summary={...prior,revision,updatedAt,index,answered,...(writer?{writer}:{})};
+    const results=new Map(saved.steps.slice(1).map(step=>[step.index,step]));
+    const changes=new Map();
+    for(const step of updates){
+        const previous=results.get(step.index);
+        if(previous && prior.kind!=='worksheet'){
+            // 已判分的题不可重判，卡片继续使用已经保存的原件。
+            if(prior.kind!=='cards' && JSON.stringify(previous)!==JSON.stringify(step))conflict();
+            continue;
+        }
+        changes.set(step.index,step);
+    }
+    for(const [key,step] of changes){
+        if(JSON.stringify(results.get(key))===JSON.stringify(step))changes.delete(key);
+        else results.set(key,step);
+    }
+    if(revision===prior.revision){
+        if(!changes.size)return null;
+        // 新格式同版本应已一次性提交全部明细，若不同则不能判定哪份更新。
+        if(writer)conflict();
+    }
+    const steps=[cursor,...[...results.values()].sort((a,b)=>a.index-b.index)];
+    decodePracticeDraft({...saved,summary,steps},owner,id,supportedQuiz);
+    return {summary,cursor,updates:[...changes.values()]};
 }

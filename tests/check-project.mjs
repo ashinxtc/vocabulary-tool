@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {copyFileSync,constants,lstatSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,rmdirSync,unlinkSync} from 'node:fs';
 import {dirname,join,posix} from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const files=[
@@ -40,7 +40,11 @@ function inspect(dir){
         const anchor=src.match(/createRequire\(new URL\(['"]([^'"]+)['"]/);
         const requireBase=anchor?posix.dirname(posix.join(base,anchor[1])):base;
         for(const [expr,path] of src.matchAll(/\b(?:from\s*|require\s*\(\s*|import\s*(?:\(\s*)?)['"](\.\.?\/[^'"]+)['"]/g)){
-            let local=posix.join(expr.startsWith('require')?requireBase:base,path);
+            const module=path.split('?')[0];
+            let local=posix.join(expr.startsWith('require')?requireBase:base,module);
+            if(!name.startsWith('tests/') && module.endsWith('.mjs')){
+                assert.equal(path,module+'?v=quiz7',name+' 的本地模块版本不一致');
+            }
             if(!posix.extname(local))local+='.js';
             assert.ok(required.has(local),name+' 引用了清单外的文件 '+local);
         }
@@ -86,6 +90,16 @@ try{
         assert.ok(readFileSync(dest).equals(readFileSync(join(root,name))),name);
     }
     inspect(copy);
+    // 直接加载副本的模块图，逐个检查页面实际使用的命名导出。单纯语法检查不会链接模块。
+    const entry=read(copy,'index.html').split('<script type="module">')[1].split('</script>')[0];
+    const imports=[...entry.matchAll(/import\s*\{([^}]+)\}\s*from\s*['"](\.\/[^'"]+\.mjs\?v=quiz7)['"]/g)];
+    assert.deepEqual(imports.map(m=>m[2].slice(2).split('?')[0]).sort(),
+        files.filter(name=>name.endsWith('.mjs') && !name.includes('/')).sort());
+    for(const [,names,specifier] of imports){
+        const exports=await import(new URL(specifier,pathToFileURL(join(copy,'index.html'))));
+        for(const name of names.split(',').map(n=>n.trim().split(/\s+as\s+/)[0]).filter(Boolean))
+            assert.ok(Object.hasOwn(exports,name),specifier+' 没有提供 '+name);
+    }
     for(const name of files){
         const partial=new Set(files);
         partial.delete(name);

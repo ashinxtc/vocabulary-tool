@@ -98,6 +98,8 @@ test('熟记按档案隔离并按期失效，忽略无法确认归属的全局�
     const due=days=>run('getReviewPlan(filterSessionsByProfile(allPracticeSessions),null,new Date(Date.now()+'+days+'*86400000)).selected.length');
     assert.equal(due(0),1);
     await run("markWordAsMastered('cat','猫')");
+    assert.equal(due(0),1); // 测试档案中的原词义是“示例”
+    await run("markWordAsMastered('cat','示例')");
     assert.equal(due(0),0);
     assert.equal(due(31),1);
     run("applyProfile(allUserProfiles[1])");
@@ -298,18 +300,403 @@ test('听写跟拼不能抹掉首次错误，立即重测是另一次错题练�
     ]);
 });
 
-test('看词打字按真实作答次数记录，提前退出不计剩余重复次数',async t=>{
-    const {init,run,writes}=app(t);await init();
+const typeValue=(el,win,value)=>{
+    const input=el('english-input');
+    input.value=value;
+    input.dispatchEvent(new win.InputEvent('input',{bubbles:true}));
+};
+
+test('看词打字未完成不计错，快速连打不吞下一遍首字母，提前退出只结算完成遍次',async t=>{
+    const {init,run,writes,el,win,sessions}=app(t);await init();
+    const prior=structuredClone(sessions);
     run("wordMetadataCache.set('cat',{syllables:'cat'});typingWordsRepetitionCount=3;showExampleSentenceEnabled=false");
     await run("words=[{english:'cat',chinese:'猫'}];launchHubExercise('library','typing-words')");
     assert.equal(run('words.length'),3);
-    await run("englishInput.value='cat';checkAnswer()");
-    run('nextButton.click()');
-    await run("englishInput.value='dog';checkAnswer()");
+    const type=value=>typeValue(el,win,value);
+    type('C');type('CA');
+    el('english-input').dispatchEvent(new win.KeyboardEvent('keyup',{key:'Enter'}));
+    el('check-button').click();
+    assert.equal(run('words[0].wasCorrect'),null);
+    type('CAT');type('c');
+    assert.equal(run('currentWordIndex'),1);
+    assert.equal(el('chinese-prompt').querySelector('.current').textContent,'a');
+    type('ca');type('cat');type('d');
+    assert.equal(run('currentWordIndex'),2);
+    assert.equal(run('words[2].wasCorrect'),null);
+    assert.equal(el('chinese-prompt').querySelector('.missed').textContent,'c');
     await run('showCompletionScreen()');
     assert.equal(writes.length,1);
-    assert.deepEqual(Array.from(writes[0].sessionWords,w=>w.wasCorrect),[true,false]);
-    assert.deepEqual([writes[0].mode,writes[0].totalWords,writes[0].accuracy],['typing-words',2,0.5]);
+    assert.deepEqual(Array.from(writes[0].sessionWords,w=>w.wasCorrect),[true,true]);
+    assert.deepEqual([writes[0].mode,writes[0].totalWords,writes[0].accuracy],['typing-words',2,1]);
+    assert.deepEqual(sessions.slice(1),prior);
+    assert.equal(run('typingRound'),null);
+});
+
+test('跟打重试只在最终正确时计一次，保留旧错题、正式分和重打用时',async t=>{
+    const {init,run,writes,el,win,sessions}=app(t);
+    sessions.splice(0,sessions.length,session('old','A',false));
+    const prior=structuredClone(sessions);
+    await init();
+    run("wordMetadataCache.set('cat',{});showExampleSentenceEnabled=false");
+    await run("launchReviewMode('typing',[{english:'cat',chinese:'猫'}])");
+    const initial=run('wordStartTime');
+    for(const value of ['car','cx']){
+        typeValue(el,win,value);
+        assert.equal(el('chinese-prompt').querySelectorAll('.missed').length,1);
+        assert.equal(el('english-input').value,'');
+        assert.equal(el('correction-guide-container').style.display,'none');
+        typeValue(el,win,'cat');
+        assert.equal(run('words[0].wasCorrect'),null);
+        assert.equal(run('score'),0);
+        await new Promise(resolve=>setTimeout(resolve,330));
+        assert.equal(el('chinese-prompt').querySelector('.current').textContent,'c');
+        assert.equal(run('wordStartTime'),initial);
+    }
+    typeValue(el,win,'cat');
+    assert.equal(el('chinese-prompt').querySelectorAll('.done').length,3);
+    assert.equal(run('score'),1);
+    await new Promise(resolve=>setTimeout(resolve,220));
+    await turn();
+    assert.equal(writes.length,1);
+    assert.deepEqual([writes[0].mode,writes[0].source,writes[0].score,writes[0].totalWords],['typing-words','review',1,1]);
+    assert.ok(writes[0].sessionWords[0].timeTakenSeconds>=0.6);
+    assert.deepEqual(Array.from(run('currentWrongSessions()'),s=>s.id),['old']);
+    const report=run('analyzeLearningData()');
+    assert.deepEqual([report.independentCorrect,report.independentAttempts,report.mastery.mastered.length],[0,1,0]);
+    assert.deepEqual(sessions.slice(1),prior);
+});
+
+test('跟打朗读按题播放，迟到的语音结束事件不触发下一题或结算后的麦克风',async t=>{
+    const {init,run,el,win,writes}=app(t);await init();
+    const spoken=[];
+    let starts=0;
+    win.speechSynthesis={cancel(){},speak(utterance){spoken.push(utterance)}};
+    win.SpeechSynthesisUtterance=class {constructor(text){this.text=text}};
+    win.mic={start(){starts++},stop(){}};
+    run("speechRecognition=mic;pronunciationCheckEnabled=true;autoSpeakCheckbox.checked=true;googleTtsCheckbox.checked=merriamWebsterTtsCheckbox.checked=false;showExampleSentenceEnabled=false;wordMetadataCache.set('cat',{});wordMetadataCache.set('owl',{})");
+    await run("launchReviewMode('typing',[{english:'cat',chinese:'猫'},{english:'owl',chinese:'猫头鹰'}])");
+    assert.deepEqual(spoken.map(x=>x.text),['cat']);
+    typeValue(el,win,'cat');
+    typeValue(el,win,'o');
+    assert.deepEqual(spoken.map(x=>x.text),['cat','owl']);
+    spoken[0].onerror();
+    assert.equal(starts,0);
+    spoken[1].onend();
+    assert.equal(starts,1);
+    assert.equal(run('pronunciationTarget'),'owl');
+    el('speak-again-button').click();
+    assert.equal(win.document.activeElement,el('english-input'));
+    assert.equal(el('english-input').value,'o');
+    assert.deepEqual(spoken.map(x=>x.text),['cat','owl','owl']);
+    typeValue(el,win,'owl');
+    await run('showCompletionScreen()');
+    spoken[2].onend();
+    assert.equal(starts,1);
+    assert.equal(writes.length,1);
+});
+
+test('跟打误触输入法和粘贴不判分，零完成退出后拼写仍用原输入框判错',async t=>{
+    const {init,run,writes,el,win}=app(t);await init();
+    run("wordMetadataCache.set('cat',{});showExampleSentenceEnabled=false");
+    await run("launchReviewMode('typing',[{english:'cat',chinese:'猫'}])");
+    const input=el('english-input');
+    typeValue(el,win,'c');
+    input.dispatchEvent(new win.CompositionEvent('compositionstart'));
+    typeValue(el,win,'c拼');
+    assert.equal(run('typingRound.input'),'c');
+    input.dispatchEvent(new win.CompositionEvent('compositionend',{data:'拼'}));
+    assert.equal(input.value,'c');
+    assert.match(el('feedback').textContent,/英文输入法/);
+    assert.equal(input.dispatchEvent(new win.Event('paste',{cancelable:true})),false);
+    assert.equal(input.dispatchEvent(new win.KeyboardEvent('keydown',{key:'c',repeat:true,cancelable:true})),false);
+    typeValue(el,win,'cz');
+    await run('showCompletionScreen()');
+    assert.equal(writes.length,0);
+    assert.equal(el('quiz-section').classList.contains('inline-typing'),false);
+    el('message-dialog-close-button').click();
+    await run("launchReviewMode('spelling',[{english:'cat',chinese:'猫'}])");
+    assert.equal(input.getAttribute('aria-label'),null);
+    assert.equal(el('check-button').style.display,'block');
+    typeValue(el,win,'car');
+    el('check-button').click();
+    assert.equal(run('isCorrectionTyping'),true);
+    typeValue(el,win,'cat');
+    await new Promise(resolve=>setTimeout(resolve,330));
+    assert.equal(run('words[0].wasCorrect'),false);
+    assert.equal(el('next-button').style.display,'block');
+    await run('showCompletionScreen()');
+    assert.deepEqual(writes.map(w=>[w.mode,w.score,w.totalWords]),[['spelling',0,1]]);
+});
+
+test('旧跟打草稿的判错和已得分不重写，完整未提交答案需本人确认',async t=>{
+    const {init,run,writes,el,win}=app(t);await init();
+    run("wordMetadataCache.set('cat',{});showExampleSentenceEnabled=false;typingWordsRepetitionCount=3");
+    await run("words=[{english:'cat',chinese:'猫'}];launchHubExercise('library','typing-words')");
+    run("words[0].wasCorrect=false;words[0].timeTakenSeconds=1;showNextWord();restoreQuizInput(words[0],{input:'ca',correcting:true})");
+    assert.equal(run('isCorrectionTyping'),true);
+    assert.equal(el('english-input').value,'ca');
+    typeValue(el,win,'cat');
+    el('next-button').click();
+    run("words[1].wasCorrect=true;words[1].timeTakenSeconds=2;score=1;showNextWord();restoreQuizInput(words[1],{input:'cat',correcting:false})");
+    assert.equal(el('next-button').style.display,'block');
+    el('next-button').click();
+    run("restoreQuizInput(words[2],{input:'CAT',correcting:false})");
+    assert.equal(run('words[2].wasCorrect'),null);
+    assert.equal(el('check-button').style.display,'block');
+    assert.equal(writes.length,0);
+    el('check-button').click();
+    await run('showCompletionScreen()');
+    assert.equal(writes.length,1);
+    assert.deepEqual(Array.from(writes[0].sessionWords,w=>w.wasCorrect),[false,true,true]);
+    assert.deepEqual([writes[0].score,writes[0].totalWords],[2,3]);
+});
+
+test('渐隐只影响跟打题面，后台暂停计时，退格、提示、中文输入法不计失误，退出后不残留',async t=>{
+    const {init,run,writes,el,win}=app(t);await init();
+    let now=100,hidden=false;
+    Object.defineProperty(win.document,'hidden',{get:()=>hidden});
+    win.performance.now=()=>now;
+    const visibility=value=>{hidden=value;win.document.dispatchEvent(new win.Event('visibilitychange'));};
+    const input=value=>typeValue(el,win,value);
+    run("wordMetadataCache.set('tea',{syllables:'te·a'});typingWordsRepetitionCount=3;progressiveTyping=true;showExampleSentenceEnabled=false");
+    await run("words=[{english:'tea',chinese:'tea 茶'}];launchHubExercise('library','typing-words')");
+    const target=()=>el('chinese-prompt').querySelector('.typing-english-target').textContent;
+    assert.equal(target(),'tea');
+    now=4200;
+    assert.equal(run('typingSnapshot().elapsed'),0);
+    input('tea');input('t');
+    assert.equal(target(),'t_a');
+    assert.doesNotMatch(el('chinese-prompt').textContent,/tea/);
+    assert.doesNotMatch(el('english-input').getAttribute('aria-label'),/tea/);
+    now+=2000;visibility(true);now+=60000;
+    assert.equal(run('typingSnapshot().elapsed'),2000);
+    visibility(false);now+=1000;
+    input('t拼');input('te');assert.equal(target(),'tea');
+    input('t');assert.equal(target(),'t_a');
+    el('typing-reveal').click();
+    assert.equal(target(),'tea');
+    assert.deepEqual(Array.from(run('[typingSnapshot().elapsed,typingStats.good,typingStats.bad]')),[3000,5,0]);
+    assert.equal(el('typing-meter').querySelector('[data-typing="wpm"]').textContent,'20');
+    input('tea');input('t');assert.equal(target(),'t__');
+    input('tx');assert.equal(target(),'t__');
+    await run('showCompletionScreen()');
+    assert.equal(writes.length,1);
+    assert.equal(writes[0].score,2);
+    assert.equal(el('typing-meter').hidden,true);
+    assert.equal(el('typing-reveal').hidden,true);
+    assert.equal(el('score-display').querySelector('[data-typing="clean"]').textContent,'2/2');
+    assert.ok(!('typingStats' in writes[0]) && writes[0].sessionWords.every(word=>!('typingStats' in word)));
+});
+
+test('旧草稿按原遍次和原进度续打，不从已输入部分猜测键速，未采集的早期按键明确注明',async t=>{
+    const {init,run,writes,el,win}=app(t);await init();
+    run("wordMetadataCache.set('tea',{});progressiveTyping=true;showExampleSentenceEnabled=false");
+    run("words=[{english:'tea',chinese:'茶',wasCorrect:true,timeTakenSeconds:2},{english:'tea',chinese:'茶',wasCorrect:null}];beginSession()");
+    run("resumeDraftView({summary:{kind:'quiz',index:1,answered:1},paper:{typing:true,repetitions:2,startedAt:Date.now()-3000,owner:practiceOwner,details:{mode:'typing-words',practiceMode:'看词打字练习'}},cursor:{input:'te',questionMs:500,listening:false},items:words,score:1,combo:1,best:1})");
+    assert.equal(el('english-input').value,'te');
+    assert.equal(el('chinese-prompt').querySelector('.typing-english-target').textContent,'tea');
+    assert.match(el('typing-meter').textContent,/仅统计恢复后/);
+    assert.equal(writes.length,0);
+    typeValue(el,win,'tea');
+    await run('showCompletionScreen()');
+    assert.match(el('score-display').textContent,/仅统计恢复后.*正确输入 1 个字符/s);
+    assert.deepEqual([writes[0].score,writes[0].totalWords],[2,2]);
+});
+
+test('跟打后中文默写合并同义题并按实际答对的英文记分，缺中文词仍可听音，原记录保持不变',async t=>{
+    const {init,run,writes,el,win,sessions}=app(t);await init();
+    const prior=structuredClone(sessions);
+    run("typingWordsRepetitionCount=1;showExampleSentenceEnabled=false;for(const name of ['big','large','owl'])wordMetadataCache.set(name,{})");
+    await run("words=[{english:'big',chinese:'大的'},{english:'large',chinese:'大的'},{english:'owl',chinese:null}];launchHubExercise('library','typing-words')");
+    for(const value of ['big','large','owl'])typeValue(el,win,value);
+    await run('showCompletionScreen()');
+    const before=structuredClone(writes[0]);
+    assert.match(el('typing-next').textContent,/3 词.*合为一题.*1 词缺少有效中文/);
+    el('typing-sheet').click();
+    assert.match(el('sheet-source').textContent,/可出 1 题.*相同释义.*owl/);
+    el('sheet-back').click();
+    await el('typing-spelling').onclick();
+    assert.equal(el('chinese-prompt').textContent,'大的');
+    assert.equal(run('words.length'),1);
+    assert.equal(run('words[0].wasCorrect'),null);
+    assert.equal(writes.length,1);
+    typeValue(el,win,'LARGE');
+    el('check-button').click();
+    await run('showCompletionScreen()');
+    assert.equal(writes.length,2);
+    assert.deepEqual(structuredClone(writes[0]),before);
+    assert.deepEqual([writes[1].mode,writes[1].source,writes[1].score,writes[1].sessionWords[0].english],['spelling','library',1,'large']);
+    assert.deepEqual(sessions.slice(2),prior);
+    assert.equal(el('typing-next'),null);
+});
+
+test('跟打后默写核对失败保留结算，核对期间换档和旧按钮双击不串人、不重复保存',async t=>{
+    const {init,run,writes,el,win}=app(t);await init();
+    run("wordMetadataCache.set('owl',{});showExampleSentenceEnabled=false");
+    await run("launchReviewMode('typing',[{english:'owl',chinese:null}])");
+    typeValue(el,win,'owl');await run('showCompletionScreen()');
+    assert.ok(el('typing-spelling').disabled && el('typing-sheet').disabled);
+    const button=el('typing-dictation');
+    const get=win.getDocFromServer;
+    win.getDocFromServer=async()=>{throw Error('离线')};
+    await button.onclick();
+    assert.match(el('message-dialog-text').textContent,/未能核对练习档案/);
+    el('message-dialog-close-button').click();
+    assert.equal(run('submittedSession.mode'),'typing-words');
+    assert.ok(!button.disabled && !el('typing-next').inert);
+    let release,requests=0;
+    win.getDocFromServer=path=>new Promise(resolve=>{requests++;release=()=>resolve(get(path));});
+    const current=button.onclick();await button.onclick();
+    assert.equal(requests,1);
+    run('applyProfile(allUserProfiles[1])');
+    release();await current;
+    assert.equal(el('typing-next'),null);
+    await button.onclick();
+    assert.equal(requests,1);
+    assert.equal(el('completion-section').style.display,'block');
+    assert.deepEqual(writes.map(r=>[r.source,r.profileId,r.mode,r.score]),[['review','a','typing-words',1]]);
+});
+
+test('提前结束只传递已完成的词，复习后出卷再换人关闭预览，恢复原选词并保留旧成绩',async t=>{
+    const {init,run,writes,el,win}=app(t);await init();
+    run("selectedLibraryWords=[{english:'cat',chinese:'猫'}];wordMetadataCache.set('tea',{});wordMetadataCache.set('owl',{});showExampleSentenceEnabled=false");
+    await run("launchReviewMode('typing',[{english:'tea',chinese:'茶'},{english:'owl',chinese:'猫头鹰'}])");
+    typeValue(el,win,'tea');typeValue(el,win,'o');
+    await run('showCompletionScreen()');
+    el('typing-sheet').click();
+    assert.equal(run('worksheet.source'),'review');
+    assert.deepEqual(Array.from(run('worksheet.questions'),w=>w.english),['tea']);
+    assert.equal(el('sheet-back').textContent,'返回跟打结果');
+    run('applyProfile(allUserProfiles[1])');
+    assert.equal(run('worksheet'),null);
+    assert.equal(run('practiceOwner'),null);
+    assert.equal(el('sheet-rows').childElementCount,0);
+    assert.equal(el('setup-section').style.display,'flex');
+    assert.deepEqual(Array.from(run('words'),w=>w.english),['cat']);
+    assert.deepEqual(writes.map(row=>[row.profileId,row.totalWords,row.score]),[['a',1,1]]);
+});
+
+test('暂停保留输入并冻结跟打、单题和草稿计时，回车恢复，不拦截 Tab、输入法和普通拼写',async t=>{
+    const {init,run,writes,el,win}=app(t);await init();
+    let now=300;
+    win.performance.now=()=>now;
+    Object.defineProperty(win.document,'hidden',{get:()=>false});
+    run("wordMetadataCache.set('tea',{});showExampleSentenceEnabled=false");
+    await run("launchReviewMode('typing',[{english:'tea',chinese:'茶'}])");
+    const input=el('english-input');
+    const press=(key,mods={},target=input)=>target.dispatchEvent(new win.KeyboardEvent('keydown',{key,...mods,bubbles:true,cancelable:true}));
+    now+=500;
+    typeValue(el,win,'t');
+    assert.ok(press('Tab'));
+    assert.ok(press('Escape',{isComposing:true}));
+    assert.ok(press('t',{altKey:true,ctrlKey:true}));
+    assert.equal(run('typingPrefs.meaning'),true);
+    now+=1500;
+    assert.equal(press('Escape'),false);
+    assert.equal(el('typing-break').hidden,false);
+    const cursor=run('draftClock(activeDraft)');
+    now+=60000;
+    win.document.dispatchEvent(new win.Event('visibilitychange'));
+    typeValue(el,win,'tax');
+    assert.equal(run('draftClock(activeDraft)'),cursor);
+    assert.equal(run('typingSnapshot().elapsed'),1500);
+    assert.deepEqual(Array.from(run('[typingRound.input,typingStats.bad,typingStats.good]')),['t',0,1]);
+    assert.equal(writes.length,0);
+    press('Enter',{},el('typing-resume'));
+    assert.equal(input.value,'t');
+    assert.equal(win.document.activeElement,input);
+    now+=2000;
+    typeValue(el,win,'tea');
+    assert.equal(run('draftClock(activeDraft)'),cursor+2000);
+    assert.equal(run('typingSnapshot().elapsed'),3500);
+    await run('showCompletionScreen()');
+    assert.equal(writes[0].sessionWords[0].timeTakenSeconds,4);
+    assert.ok(!el('typing-weak') && el('typing-export'));
+    el('restart-button').click();
+    await run("launchReviewMode('spelling',[{english:'tea',chinese:'茶'}])");
+    assert.ok(press('Escape') && press('t',{altKey:true}));
+    assert.equal(el('typing-break').hidden,true);
+    assert.equal(el('back-to-menu-button').textContent,'返回主页');
+    assert.equal(run('typingPrefs.meaning'),true);
+});
+
+test('跟打朗读间隔、例句和音效偏好保存在本机，重置后跟随原设置，暂停时停止监听',async t=>{
+    const {init,run,writes,el,win}=app(t);await init();
+    const spoken=[];
+    win.speechSynthesis={cancel(){},speak(u){spoken.push(u.text)}};
+    win.SpeechSynthesisUtterance=class {constructor(text){this.text=text}};
+    let stops=0;
+    win.testMic={stop(){stops++}};
+    run("wordMetadataCache.set('cat',{phonetic:'/kat/'});wordMetadataCache.set('owl',{});typingWordsRepetitionCount=2;showExampleSentenceEnabled=false;autoSpeakCheckbox.checked=false;typingPrefs.read='first'");
+    await run("words=[{english:'cat',chinese:'猫'},{english:'owl',chinese:'猫头鹰'}];launchHubExercise('library','typing-words')");
+    assert.deepEqual(spoken,['cat']);
+    typeValue(el,win,'cat');typeValue(el,win,'c');
+    assert.deepEqual(spoken,['cat']);
+    run('speechRecognition=testMic;isListeningForPronunciation=true');
+    el('typing-pause').click();
+    assert.equal(stops,1);
+    assert.ok(el('typing-example').disabled);
+    el('typing-sounds').click();
+    el('typing-phonetic').click();
+    assert.equal(run('soundEffectsEnabled'),false);
+    assert.equal(run('typingSounds()'),true);
+    assert.equal(JSON.parse(win.localStorage.getItem('typingPreferences')).phonetic,false);
+    assert.equal(win.localStorage.getItem('soundEffectsEnabled'),'false');
+    el('typing-resume').click();
+    typeValue(el,win,'cat');typeValue(el,win,'o');
+    assert.deepEqual(spoken,['cat','owl']);
+    el('typing-pause').click();
+    el('typing-reset').click();
+    assert.equal(el('typing-read').value,'default');
+    assert.equal(el('typing-phonetic').checked,true);
+    assert.equal(run('typingSounds()'),false);
+    assert.equal(el('auto-speak-checkbox').checked,false);
+    el('typing-resume').click();
+    typeValue(el,win,'owl');typeValue(el,win,'o');
+    assert.deepEqual(spoken,['cat','owl']);
+    assert.equal(writes.length,0);
+});
+
+test('从误按反馈暂停再继续不会复活旧定时器，专项和导出在切换档案后立即失效',async t=>{
+    const {init,run,writes,el,win}=app(t);await init();
+    run("wordMetadataCache.set('tea',{});showExampleSentenceEnabled=false");
+    await run("launchReviewMode('typing',[{english:'tea',chinese:'茶'}])");
+    typeValue(el,win,'tx');
+    el('typing-pause').click();el('typing-resume').click();
+    typeValue(el,win,'te');
+    await new Promise(resolve=>setTimeout(resolve,340));
+    assert.equal(el('english-input').value,'te');
+    assert.equal(el('chinese-prompt').querySelectorAll('.done').length,2);
+    typeValue(el,win,'tea');await run('showCompletionScreen()');
+    assert.deepEqual(Array.from(el('typing-insights').querySelectorAll('tbody tr > *'),e=>e.textContent),['E','X × 1','1','左手中指']);
+    const train=el('typing-weak'),download=el('typing-export'),before=structuredClone(writes);
+    let exports=0;
+    win.URL.createObjectURL=()=>{exports++;return 'blob:test'};
+    train.click();
+    assert.equal(el('drill-keys').querySelectorAll('button').length,26);
+    const key=el('drill-keys').querySelector('[data-key=e]');
+    run('applyProfile(allUserProfiles[1])');
+    train.click();download.click();key.click();
+    assert.equal(exports,0);
+    assert.ok(!el('typing-insights') && !el('typing-next') && !el('typing-drill'));
+    assert.ok(!el('completion-section').classList.contains('drilling'));
+    assert.deepEqual(structuredClone(writes),before);
+    assert.deepEqual(writes.map(w=>[w.profileId,w.score,w.totalWords]),[['a',1,1]]);
+});
+
+test('离线报告只含已结算词和汇总，转义导入文本，保留早期草稿的缺失标注',async t=>{
+    const {init,run,win}=app(t);await init();
+    const source={profileName:'privateProfile',profileId:'privateId',userId:'privateUid',score:1,totalWords:1,accuracy:1,
+        endTime:new Date(),practiceMode:'<script>bad()</script>',totalDurationSeconds:5,
+        sessionWords:[{english:'a<b & "c"',chinese:'<img src=x onerror=bad()>',wasCorrect:true,timeTakenSeconds:null,raw:'secretInput'}]};
+    win.rawReport=source;
+    const html=run("typingReportHtml(rawReport,{...typingCounters(false,null),bad:2,unknown:2},[])");
+    const doc=new win.DOMParser().parseFromString(html,'text/html');
+    assert.equal(doc.querySelectorAll('script,img,iframe,form,link,audio').length,0);
+    assert.match(doc.querySelector('meta[http-equiv]').content,/default-src 'none'/);
+    assert.doesNotMatch(html,/privateProfile|privateId|privateUid|secretInput/);
+    assert.deepEqual(Array.from(doc.querySelectorAll('tbody tr td'),el=>el.textContent),['1','a<b & "c"','<img src=x onerror=bad()>','正确','未获取']);
+    assert.match(doc.body.textContent,/仅统计恢复后的跟打.*2 次误按未获取字母明细/s);
 });
 
 test('批量修正标点只处理有权限的单词',async t=>{
@@ -415,7 +802,9 @@ test('选词逐层查询，折叠重开共享请求，前后 N 和半选准确�
     const actual=JSON.parse(win.localStorage.getItem('selectedLibraryWordsCache'));
     assert.deepEqual(actual.map(w=>[w.english,w.chinese,w.libraryId,w.subsetId]),[['cup','杯子','test','one'],['tea',null,'test','one']]);
     run("words=[{english:'other'}];allWordsInCurrentLibrary=[{english:'notSelected'}]");
-    assert.deepEqual(Array.from(run('getCurrentLibraryWordSet()')),['cup','tea']);
+    const confirmed=run('getCurrentLibraryWordSet()');
+    assert.deepEqual(Array.from(confirmed.keys()),['cup','tea']);
+    assert.deepEqual(Array.from(confirmed,([key,meanings])=>[key,[...meanings]]),[['cup',['杯子']],['tea',[]]]);
     assert.equal(queries.length,3);
     assert.equal(writes.length,0);
 });
@@ -483,7 +872,7 @@ test('已选词复习在空范围可返回全部，保鲜练习严格限制在�
     assert.equal(el('review-details').hidden,true);
 });
 
-test('跟打可先作答，延迟词典仅请求一次，不清空答案、覆盖反馈或隐藏下一题',async t=>{
+test('跟打可先输入，延迟词典仅请求一次，音节和音标不会清空字母或错误推进',async t=>{
     const {init,run,win,el,writes}=app(t);await init();
     let release,requests=0;
     const waiting=new Promise(resolve=>{release=resolve});
@@ -501,14 +890,16 @@ test('跟打可先作答，延迟词典仅请求一次，不清空答案、覆�
     assert.equal(requests,1);
     assert.match(el('progress').textContent,/第 1\/5 遍/);
     assert.equal(el('chinese-prompt').querySelector('.typing-english-target').textContent,'zebra');
-    el('english-input').value='zebra';
-    el('check-button').click();
+    typeValue(el,win,'ze');
+    const target=el('chinese-prompt').querySelector('.typing-english-target');
     release();await turn();
     assert.equal(run("wordMetadataCache.get('zebra').phonetic"),'/mock/');
-    assert.equal(el('english-input').value,'zebra');
-    assert.equal(el('english-input').disabled,true);
-    assert.equal(el('next-button').style.display,'block');
-    el('next-button').click();
+    assert.equal(el('english-input').value,'ze');
+    assert.equal(target.querySelectorAll('.done').length,2);
+    assert.equal(target.querySelector('.syllable-start.current').textContent,'b');
+    assert.equal(el('next-button').style.display,'none');
+    typeValue(el,win,'zebra');
+    await new Promise(resolve=>setTimeout(resolve,220));
     assert.match(el('progress').textContent,/第 2\/5 遍/);
     assert.equal(el('chinese-prompt').querySelector('.typing-phonetic-badge').textContent,'/mock/');
     await run('showCompletionScreen()');
@@ -1695,6 +2086,352 @@ function localDraftFixture(t){
     return {drafts,store,pending,open};
 }
 
+test('同词多义从错题选择到跟打、续练、重新出卷保留全部释义与候选，其他题型仍按原方式选词',async t=>{
+    const {open,drafts}=localDraftFixture(t);
+    const p=await open();
+    const bad=(english,chinese,accepted)=>({english,chinese,wasCorrect:false,...(accepted?{accepted}:{})});
+    const seed=[
+        [bad('bank','银行'),bad('big','大的',['big','large']),bad('bank','河岸')],
+        [bad('BANK','银行'),bad('bank','河岸'),bad('big','大的')]
+    ];
+    p.sessions.splice(0,p.sessions.length,...seed.map((sessionWords,i)=>({
+        ...session('bank'+i,'A',false,i+1),profileId:'a',sessionWords,totalWords:sessionWords.length
+    })),session('other','B',false));
+    const before=structuredClone(p.sessions);
+    await p.init();await turn();
+    p.run("switchHubSegment('wrong');selectHubMode('wrong','spelling')");
+    p.el('hub-wrong-btn-select-all').click();
+    assert.equal(p.el('hub-wrong-stat-tag').textContent,'已选 2/2 组 (共 2 词)');
+    p.run("selectHubMode('wrong','typing-words')");
+    assert.equal(p.el('hub-wrong-stat-tag').textContent,'已选 2/2 组 (共 4 词)');
+    assert.match(p.el('hub-wrong-launch-btn').textContent,/4 词/);
+    p.el('hub-wrong-btn-latest-1').click();
+    assert.equal(p.el('hub-wrong-stat-tag').textContent,'已选 1/2 组 (共 4 词)');
+    p.el('hub-wrong-btn-invert').click();
+    assert.equal(p.el('hub-wrong-stat-tag').textContent,'已选 1/2 组 (共 3 词)');
+    p.el('hub-wrong-btn-select-all').click();
+    const questions=page=>structuredClone(page.run('worksheet.items.map(w=>[w.chinese,w.accepted])'));
+    await p.run("launchHubExercise('wrong','worksheet')");
+    const direct=questions(p);
+    assert.deepEqual(direct,[['银行',['bank']],['大的',['big','large']],['河岸',['bank']]]);
+    p.run("closeWorksheetPreview();typingWordsRepetitionCount=2;for(const name of ['big','large','bank'])wordMetadataCache.set(name,{})");
+    await p.run("launchHubExercise('wrong','typing-words')");
+    const pairs=[['bank','银行'],['big','大的'],['large','大的'],['bank','河岸']].flatMap(pair=>[pair,pair]);
+    assert.deepEqual(structuredClone(p.run('words.map(w=>[w.english,w.chinese])')),pairs);
+    typeValue(p.el,p.win,'bank');typeValue(p.el,p.win,'ba');await turn();
+    await p.run('closeDraft(takeDraft(),false)');
+    const [[id,draft]]=drafts;
+    assert.equal(draft.steps[0].input,'ba');
+    assert.deepEqual(p.sessions,before);
+    const q=await open();
+    const prior=structuredClone(q.sessions);
+    q.run("for(const name of ['big','large','bank'])wordMetadataCache.set(name,{})");
+    q.el('draft-list').querySelector('.resume-draft').click();await turn();await turn();
+    assert.equal(q.el('english-input').value,'ba');
+    for(const [english] of pairs.slice(1))typeValue(q.el,q.win,english);
+    await q.run('showCompletionScreen()');
+    q.el('typing-sheet').click();
+    assert.deepEqual(questions(q),direct);
+    assert.equal(q.sessions[0].id,id);
+    assert.deepEqual(q.sessions.slice(1),prior);
+    assert.deepEqual(q.writes.map(r=>[r.score,r.totalWords]),[[8,8]]);
+    assert.deepEqual(structuredClone(q.writes[0].sessionWords.map(w=>[w.english,w.chinese])),pairs);
+    assert.equal(drafts.size,0);
+});
+
+const exampleTestStart="showExampleSentenceEnabled=true;typingPrefs.example=true;typingWordsRepetitionCount=3;"+
+    "wordMetadataCache.set('cat',{});words=[{english:'cat',chinese:'猫'}];launchHubExercise('library','typing-words')";
+function delayedExamples(win){
+    const jobs=[];
+    win.fetch=async (url,options)=>{
+        const {action,data}=JSON.parse(options.body);
+        if(action==='dictionary')return {ok:true,json:async()=>({success:true,data:null})};
+        assert.equal(action,'exampleSentenceDeepSeek');
+        const {promise,resolve,reject}=Promise.withResolvers();
+        jobs.push({word:data.word,resolve,reject});
+        return {ok:true,json:async()=>({success:true,data:await promise})};
+    };
+    return jobs;
+}
+
+test('同词三遍预加载与显示共用一次例句请求，渐隐不泄题，关闭例句零请求',async t=>{
+    const {init,run,win,el,writes}=app(t);await init();
+    const jobs=delayedExamples(win);
+    for(const disabled of ['showExampleSentenceEnabled','typingPrefs.example']){
+        await run(exampleTestStart.replace(disabled+'=true',disabled+'=false'));await turn();
+        assert.deepEqual(jobs,[]);
+        run('goBackToMainMenu()');
+    }
+    run('progressiveTyping=true');
+    await run(exampleTestStart);await turn();
+    assert.deepEqual(jobs.map(j=>j.word),['cat']);
+    typeValue(el,win,'cat');typeValue(el,win,'c');
+    jobs[0].resolve({englishSentence:'A cat.',chineseSentence:'一只猫。'});await turn();
+    assert.equal(el('example-sentence-container').style.display,'none');
+    assert.equal(el('english-example-sentence').textContent,'');
+    await run("preloadExampleSentence({english:' cat '})");
+    assert.deepEqual(jobs.map(j=>j.word),['cat']);
+    assert.equal(writes.length,0);
+});
+
+test('例句同词失败可重试，切换身份后旧请求失败或迟到均不覆盖新缓存',async t=>{
+    const {init,run,win,el}=app(t);await init();
+    const jobs=delayedExamples(win);
+    await run(exampleTestStart);await turn();
+    const retry=()=>run('showExampleSentenceForWord(words[0])');
+    const example=englishSentence=>({englishSentence,chineseSentence:'一只猫。'});
+    jobs[0].reject(Error('模拟服务中断'));await turn();
+    assert.equal(run('exampleSentenceCache.size'),0);
+    const incomplete=retry();await turn();jobs[1].resolve({englishSentence:'缺少中文'});await incomplete;
+    assert.equal(run('exampleSentenceCache.size'),0);
+    const old=retry();await turn();
+    await init('second');await run(exampleTestStart);await turn();
+    jobs[2].resolve(example('Previous identity.'));await old;await turn();
+    assert.equal(el('english-example-sentence').textContent,'');
+    assert.equal(run('exampleSentenceCache.size'),1);
+    const current=retry();await turn();
+    assert.deepEqual(jobs.map(j=>j.word),Array(4).fill('cat'));
+    jobs[3].resolve(example('A cat.'));await current;await turn();
+    assert.equal(el('english-example-sentence').textContent,'A cat.');
+    typeValue(el,win,'cat');typeValue(el,win,'c');await turn();
+    assert.equal(el('english-example-sentence').textContent,'A cat.');
+    assert.equal(jobs.length,4);
+    run("goBackToMainMenu()");
+    await run(exampleTestStart);await turn();
+    await init('third');await run(exampleTestStart);await turn();
+    jobs[4].reject(Error('旧请求失败'));await turn();
+    assert.equal(run('exampleSentenceCache.size'),1);
+    jobs[5].resolve(example('New cat.'));await turn();
+    assert.equal(el('english-example-sentence').textContent,'New cat.');
+    assert.equal(jobs.length,6);
+});
+
+// 只回拨 JSDOM 页面的日期，不修改系统时间和单调计时器。
+function rewindPageClock(win){
+    const RealDate=win.Date;
+    win.Date=class extends RealDate {
+        constructor(...args){if(args.length)super(...args);else super(RealDate.now()-60000)}
+        static now(){return RealDate.now()-60000}
+    };
+    return ()=>{win.Date=RealDate};
+}
+
+test('时间回拨时两遍跟打均保留，重复重试不改成绩，校准后断网补存沿用原号',async t=>{
+    const {open,drafts,pending}=localDraftFixture(t);
+    const {run,el,win,writes,sessions}=await open();
+    const prior=structuredClone(sessions);
+    await run("wordMetadataCache.set('cat',{});typingWordsRepetitionCount=2;words=[{english:'cat',chinese:'猫'}];launchHubExercise('library','typing-words')");
+    typeValue(el,win,'cat');
+    const restore=rewindPageClock(win);
+    typeValue(el,win,'cat');
+    await new Promise(resolve=>setTimeout(resolve,225));await turn();
+    const [[id,draft]]=drafts;
+    assert.equal(draft.summary.answered,2);
+    assert.deepEqual(draft.steps.slice(1).map(s=>s.wasCorrect),[true,true]);
+    assert.equal(el('clock-warning').hidden,false);
+    assert.match(el('clock-detail').textContent,/已保留练习草稿/);
+    assert.equal(el('quiz-section').inert,true);
+    assert.equal(win.document.activeElement,el('clock-retry'));
+    const original=structuredClone(draft);
+    await el('clock-retry').onclick();await el('clock-retry').onclick();
+    assert.match(el('clock-detail').textContent,/仍早于/);
+    assert.deepEqual(drafts.get(id),original);
+    assert.deepEqual([writes.length,pending.size,run('pendingPractice.size')],[0,0,0]);
+    assert.deepEqual(sessions,prior);
+    restore();
+    const put=win.setDoc;
+    win.setDoc=async()=>{throw Error('模拟断网')};
+    const retry=el('clock-retry').onclick;
+    await Promise.all([retry(),retry()]);await turn();
+    assert.equal(el('clock-warning').hidden,true);
+    assert.equal(el('quiz-section').inert,false);
+    assert.deepEqual([...pending.keys()],[id]);
+    assert.equal(drafts.size,0);
+    assert.deepEqual(sessions,prior);
+    win.setDoc=put;
+    el('message-dialog-close-button').click();
+    await el('retry-practice').onclick();await turn();await retry();
+    assert.deepEqual(writes.map(w=>[w.totalWords,w.score,+w.startTime]),[[2,2,draft.paper.startedAt]]);
+    assert.ok(+writes[0].endTime>=+writes[0].startTime);
+    assert.equal(sessions[0].id,id);
+    assert.deepEqual(sessions.slice(1),prior);
+    assert.equal(pending.size,0);
+});
+
+test('时间回拨后可保留草稿稍后继续，未校准不得恢复，校准后题序和半个输入不变',async t=>{
+    const {open,drafts,pending}=localDraftFixture(t);
+    const first=await open();
+    await first.run("wordMetadataCache.set('cat',{});typingWordsRepetitionCount=2;words=[{english:'cat',chinese:'猫'}];launchHubExercise('library','typing-words')");
+    typeValue(first.el,first.win,'cat');typeValue(first.el,first.win,'ca');await turn();
+    rewindPageClock(first.win);
+    await first.run('showCompletionScreen()');await turn();
+    const [[id,draft]]=drafts;
+    const snapshot=structuredClone(draft);
+    assert.equal(snapshot.steps[0].input,'ca');
+    assert.equal(first.el('clock-later').hidden,false);
+    const oldRetry=first.el('clock-retry').onclick;
+    first.el('clock-later').click();await turn();await oldRetry();
+    assert.equal(first.el('clock-warning').hidden,true);
+    assert.deepEqual(drafts.get(id),snapshot);
+    assert.deepEqual([first.writes.length,pending.size],[0,0]);
+    const next=await open();
+    const restore=rewindPageClock(next.win);
+    const resume=async()=>{next.el('draft-list').querySelector('.resume-draft').click();await turn();await turn()};
+    await resume();
+    assert.match(next.el('message-dialog-text').textContent,/设备时间早于练习开始时间.*已保留本机草稿/);
+    assert.deepEqual(drafts.get(id),snapshot);
+    assert.equal(next.run('practiceOwner'),null);
+    restore();next.el('message-dialog-close-button').click();
+    next.run("wordMetadataCache.set('cat',{})");
+    await resume();
+    assert.equal(next.el('english-input').value,'ca');
+    assert.deepEqual(Array.from(next.run('words.map(w=>w.wasCorrect)')),[true,null]);
+    typeValue(next.el,next.win,'cat');await next.run('showCompletionScreen()');
+    assert.equal(next.sessions[0].id,id);
+    assert.deepEqual(next.writes.map(w=>[w.totalWords,w.score]),[[2,2]]);
+    assert.deepEqual([drafts.size,pending.size],[0,0]);
+});
+
+test('时间异常且本机草稿不可用时不承诺落盘，原页可重试，换身份后旧按钮失效',async t=>{
+    const {init,el,win,run,writes}=app(t);await init();
+    await run(startSpelling);await run(correctCat);
+    const restore=rewindPageClock(win);
+    await run('showCompletionScreen()');
+    assert.equal(el('clock-later').hidden,true);
+    assert.match(el('clock-detail').textContent,/答案仍在本页，请勿刷新或关闭页面/);
+    assert.equal(writes.length,0);
+    restore();await el('clock-retry').onclick();
+    assert.deepEqual(writes.map(w=>w.score),[1]);
+    run('goBackToMainMenu()');
+    await run(startSpelling);await run(correctCat);
+    rewindPageClock(win);await run('showCompletionScreen()');
+    const retry=el('clock-retry').onclick;
+    await init('other');await retry();
+    assert.equal(el('clock-warning').hidden,true);
+    assert.equal(el('clock-retry').onclick,null);
+    assert.equal(writes.length,1);
+    assert.equal(run('pendingPractice.size'),0);
+});
+
+test('时间异常时填空和复习卡保留草稿，原场次重试仍区分复习量和正式答题',async t=>{
+    for(const mode of ['finish','exit','cards']){
+        const {open,drafts,pending}=localDraftFixture(t);
+        const {run,win,writes,sessions,el}=await open();
+        const prior=structuredClone(sessions);
+        mockCloud(win,(action,data)=>action==='flashcardData'?{word:'tea',chinese:'茶'}:
+            action==='dictionary'?null:data.words.map(w=>({word:w.english,sentence:'Try __ now.',chinese:w.chinese,distractors:['other','third','fourth']})));
+        if(mode==='cards')await run("launchReviewMode('flashcard',[{english:'tea',chinese:'茶'}])");
+        else {
+            await run("words=[{english:'tea',chinese:'茶'}];launchHubExercise('library','sentence-blank')");
+            run("[...sbOptionsContainer.children].find(b=>b.textContent==='tea').click()");
+        }
+        await turn();
+        const [id]=drafts.keys(), restore=rewindPageClock(win);
+        if(mode==='cards')await run('showFlashcard(1)');
+        else run(mode==='exit'?'sbBackToMenuButton.click()':'sbNextButton.click()');
+        await turn();
+        assert.equal(el('clock-warning').hidden,false,mode);
+        assert.ok(drafts.has(id));
+        assert.deepEqual([writes.length,pending.size],[0,0]);
+        restore();await el('clock-retry').onclick();await turn();
+        assert.equal(el('clock-warning').hidden,true);
+        assert.equal(sessions[0].id,id);
+        assert.deepEqual(sessions.slice(1),prior);
+        assert.deepEqual(writes.map(w=>[w.score,w.countsForAccuracy!==false]),[[1,mode!=='cards']]);
+        assert.equal(drafts.size,0);
+    }
+});
+
+test('跟打两百个正确字符和一次误按，实时、结算和导出显示相同，最终全对不增错题',async t=>{
+    const {init,run,writes,sessions,win,el}=app(t);await init();
+    const previous=structuredClone(sessions);
+    const wrongBefore=Array.from(run('currentWrongSessions()'),r=>r.id);
+    await run("wordMetadataCache.set('apple',{});typingWordsRepetitionCount=40;words=[{english:'apple',chinese:'苹果'}];launchHubExercise('library','typing-words')");
+    typeValue(el,win,'x');
+    el('typing-pause').click();el('typing-resume').click();
+    for(let pass=0;pass<40;pass++)typeValue(el,win,'apple');
+    const meter=id=>Array.from(el(id).querySelectorAll('[data-typing="accuracy"],[data-typing="clean"]'),v=>v.textContent);
+    assert.deepEqual(meter('typing-meter'),['99.5%','39/40']);
+    const stats=run('typingSnapshot()');
+    assert.deepEqual([stats.good,stats.bad,stats.finished],[200,1,40]);
+    await run('showCompletionScreen()');
+    assert.deepEqual(meter('score-display'),['99.5%','39/40']);
+    assert.deepEqual(writes.map(r=>[r.totalWords,r.score,r.accuracy]),[[40,40,1]]);
+    assert.ok(writes[0].sessionWords.every(w=>w.wasCorrect));
+    assert.deepEqual(Array.from(run('currentWrongSessions()'),r=>r.id),wrongBefore);
+    assert.deepEqual(sessions.slice(1),previous);
+    const report=run('typingReportHtml(submittedSession,typingStats,typingMistakes(typingStats))');
+    assert.match(report,/最终正确率 100%[\s\S]*按键准确率 99\.5% · 无错遍数 39\/40/);
+    const long=run('typingReportHtml(submittedSession,{...typingStats,good:20000},[])');
+    assert.match(long,/按键准确率 &lt;100%/);
+});
+
+test('时间异常等待最后一题写入确认后才能暂存离开，写入被拒仍能原页结算',async t=>{
+    for(const fail of [false,true]){
+        const {open,drafts,store}=localDraftFixture(t);
+        const {run,win,el,writes,sessions}=await open();
+        await run(startSpelling);
+        const [[id,draft]]=drafts, saved=structuredClone(draft);
+        const gate=Promise.withResolvers(), save=store.save;
+        store.save=async(...args)=>{await gate.promise;return save(...args)};
+        await run(correctCat);
+        const restore=rewindPageClock(win);
+        await run('showCompletionScreen()');
+        assert.match(el('clock-detail').textContent,/正在保存本机草稿/);
+        assert.equal(el('clock-later').hidden,true);
+        el('clock-later').click();
+        assert.equal(run('activeDraft.id'),id);
+        assert.deepEqual(drafts.get(id),saved);
+        if(fail)gate.reject(Error('模拟空间不足'));
+        else gate.resolve();
+        await turn();await turn();
+        assert.equal(el('clock-later').hidden,fail);
+        assert.match(el('clock-detail').textContent,fail?/答案仍在本页/:/已保留练习草稿/);
+        assert.equal(writes.length,0);
+        if(fail)assert.deepEqual(drafts.get(id),saved);
+        else assert.equal(drafts.get(id).summary.answered,1);
+        restore();await el('clock-retry').onclick();
+        assert.equal(sessions[0].id,id);
+        assert.deepEqual(writes.map(w=>w.score),[1]);
+        assert.equal(drafts.size,0);
+    }
+});
+
+test('时间回拨时刷新尚未写完的输入，校准后从本标签页恢复最新草稿再结算',async t=>{
+    const {open,drafts,store}=localDraftFixture(t);
+    const first=await open();
+    await first.run(startSpelling);
+    const [[id,original]]=drafts;
+    const before=structuredClone(original);
+    const save=store.save;
+    store.save=async()=>{throw Error('模拟刷新打断最后一次写入')};
+    typeValue(first.el,first.win,'ca');await turn();
+    const key=first.run('tailKey(activeDraft.id)');
+    const tail=first.win.sessionStorage.getItem(key);
+    assert.equal(JSON.parse(tail).cursor.input,'ca');
+    await first.run('closeDraft(takeDraft(),false)');
+    store.save=save;
+    const next=await open();
+    next.win.sessionStorage.setItem(key,tail);
+    const restore=rewindPageClock(next.win);
+    // 草稿解码模块运行在本测试的 Node 上下文，和页面各自持有 Date。
+    const now=Date.now;
+    const moduleClock=t.mock.method(Date,'now',()=>now()-60000);
+    await next.run('refreshDrafts()');
+    assert.match(next.el('draft-warning').textContent,/设备时间/);
+    assert.deepEqual(drafts.get(id),before);
+    assert.equal(next.win.sessionStorage.getItem(key),tail);
+    moduleClock.mock.restore();restore();
+    next.el('draft-list').querySelector('.resume-draft').click();await turn();await turn();
+    assert.equal(next.el('english-input').value,'ca');
+    assert.equal(next.win.sessionStorage.getItem(key),null);
+    assert.equal(drafts.get(id).steps[0].input,'ca');
+    await next.run(correctCat);await next.run('showCompletionScreen()');
+    assert.equal(next.sessions[0].id,id);
+    assert.deepEqual(next.writes.map(r=>r.score),[1]);
+    assert.equal(drafts.size,0);
+});
+
 test('隔日恢复保留开场时间，答题用时与总时长均排除中断，重复提交也只计一场',async t=>{
     const {open,drafts,pending}=localDraftFixture(t);
     const first=await open();
@@ -1806,6 +2543,140 @@ test('浏览器不支持草稿或写入空间不足时提示关闭风险，仍�
     }
 });
 
+test('跟打后默写答错再攻坚，续练保留候选，答对同义词按原编号补存且不增错题',async t=>{
+    const {open,drafts,pending}=localDraftFixture(t);
+    const p=await open(), before=structuredClone(p.sessions);
+    await p.run("wordMetadataCache.set('big',{});wordMetadataCache.set('large',{});typingWordsRepetitionCount=1;words=[{english:'big',chinese:'大的'},{english:'large',chinese:'大的'}];launchHubExercise('library','typing-words')");
+    for(const word of ['big','large'])typeValue(p.el,p.win,word);
+    await p.run('showCompletionScreen()');await p.el('typing-spelling').onclick();
+    typeValue(p.el,p.win,'small');p.el('check-button').click();typeValue(p.el,p.win,'big');
+    await p.run('showCompletionScreen()');
+    const candidates=['big','large'];
+    assert.deepEqual(structuredClone(p.writes[1].sessionWords[0].accepted),candidates);
+    assert.deepEqual(p.sessions.slice(2),before);
+    const first=structuredClone(p.sessions);
+    p.el('retest-session-wrong-btn').click();await turn();
+    typeValue(p.el,p.win,'lar');await turn();await p.run('closeDraft(takeDraft(),false)');
+    const [[id,draft]]=drafts;
+    assert.deepEqual(draft.paper.questions[0].accepted,candidates);
+    assert.equal(draft.summary.kind,'quiz-v2');
+    assert.deepEqual(structuredClone(p.sessions),first);
+    const {el,win,run,writes,sessions}=await open();
+    const prior=structuredClone(sessions);
+    el('draft-list').querySelector('.resume-draft').click();await turn();
+    assert.equal(el('english-input').value,'lar');
+    typeValue(el,win,'LARGE');el('check-button').click();await turn();
+    assert.equal(drafts.get(id).steps[1].selected,'large');
+    const put=win.setDoc;
+    win.setDoc=async()=>{throw Error('模拟断网')};
+    await run('showCompletionScreen()');await turn();
+    assert.deepEqual([drafts.size,pending.size,writes.length],[0,1,0]);
+    assert.deepEqual(pending.get(id).record.sessionWords[0].accepted,candidates);
+    win.setDoc=put;await el('retry-practice').onclick();await turn();
+    assert.deepEqual([writes.length,sessions[0].id,writes[0].score,writes[0].sessionWords[0].english,pending.size],[1,id,1,'large',0]);
+    assert.deepEqual(sessions.slice(1),prior);
+    assert.ok(!run('currentWrongSessions()').some(s=>s.id===id));
+});
+
+test('补存按原件核对候选，旧格式允许缺失，新版异文不清除本机草稿',async t=>{
+    for(const legacy of [true,false]){
+        const {open,drafts,pending,store}=localDraftFixture(t);
+        const {run,el,win,writes,sessions}=await open();
+        const before=structuredClone(sessions);
+        await run("wordMetadataCache.set('big',{});wordMetadataCache.set('large',{});typingWordsRepetitionCount=1;words=[{english:'big',chinese:'大的'},{english:'large',chinese:'大的'}];launchHubExercise('library','typing-words')");
+        typeValue(el,win,'big');typeValue(el,win,'large');
+        await run('showCompletionScreen()');await el('typing-spelling').onclick();
+        typeValue(el,win,'large');el('check-button').click();await turn();
+        const [[id,saved]]=drafts;
+        if(legacy)saved.summary.kind=saved.paper.kind='quiz';
+        const raw=structuredClone(saved);
+        const {setDoc,buildSession}=win, remove=store.remove;
+        win.buildSession=options=>{
+            const row=buildSession(options);
+            delete row.sessionWords[0].accepted;
+            return row;
+        };
+        store.remove=async()=>{throw Error('模拟中断')};
+        win.setDoc=async()=>{throw Error('模拟断网')};
+        await run('showCompletionScreen()');await turn();
+        assert.deepEqual([pending.size,drafts.size,writes.length],[1,1,1]);
+        const queued=structuredClone(pending.get(id).record.sessionWords);
+        store.remove=remove;win.setDoc=setDoc;win.buildSession=buildSession;
+        run('goBackToMainMenu()');await turn();await el('retry-practice').onclick();await turn();
+        assert.deepEqual([pending.size,sessions[0].id,writes.length],[0,id,2]);
+        assert.deepEqual(structuredClone(writes[1].sessionWords),queued);
+        if(legacy)assert.equal(drafts.size,0);
+        else assert.deepEqual(drafts.get(id),raw);
+        assert.deepEqual(sessions.slice(2),before);
+    }
+});
+
+test('错题本中文练习保留候选，听音只按播放词判分，旧单答案不推测同义词',async t=>{
+    for(const mode of ['spelling','dictation','legacy']){
+        const {run,init,sessions,el,win,writes}=app(t);
+        sessions[0].sessionWords=[{english:'big',chinese:'大的',wasCorrect:false,
+            ...(mode==='legacy'?{}:{accepted:['big','large']})}];
+        const before=structuredClone(sessions);
+        await init();run("switchHubSegment('wrong')");el('hub-wrong-btn-select-all').click();
+        await run("launchHubExercise('wrong','spelling')");
+        if(mode==='dictation')el('dictation-mode-toggle-btn').click();
+        typeValue(el,win,'large');el('check-button').click();await run('showCompletionScreen()');
+        const answer=writes[0].sessionWords[0];
+        assert.equal(answer.wasCorrect,mode==='spelling');
+        assert.equal(answer.english,mode==='spelling'?'large':'big');
+        assert.equal(answer.answerMode,mode==='dictation'?'dictation':'spelling');
+        assert.deepEqual(structuredClone(answer.accepted??null),mode==='legacy'?null:['big','large']);
+        assert.deepEqual(sessions.slice(1),before);
+    }
+});
+
+test('旧词性原文留在选词与词库，跟打、中文默写和在线交卷只要求英文',async t=>{
+    const {open}=localDraftFixture(t);
+    const {run,el,win,sessions,writes}=await open(),prior=structuredClone(sessions);
+    const selected=[{english:'book（名词）',chinese:'书'}];
+    win.legacySelection=structuredClone(selected);
+    await run("applySelection(legacySelection);wordMetadataCache.set('book',{});typingWordsRepetitionCount=1;launchHubExercise('library','typing-words')");
+    assert.equal(el('chinese-prompt').querySelector('.typing-english-target').textContent,'book');
+    typeValue(el,win,'book');await run('showCompletionScreen()');
+    el('typing-sheet').click();
+    assert.deepEqual(structuredClone(run('worksheet.items[0].accepted')),['book']);
+    el('sheet-back').click();await el('typing-spelling').onclick();
+    typeValue(el,win,'book');el('check-button').click();await run('showCompletionScreen()');
+    run('goBackToMainMenu()');await run("launchHubExercise('library','worksheet')");
+    el('sheet-config').querySelector('[data-output="online"]').click();el('sheet-generate').click();await turn();
+    const field=el('sheet-rows').querySelector('input');
+    field.value='book';field.dispatchEvent(new win.Event('input',{bubbles:true}));
+    await el('sheet-submit').onclick();await turn();
+    assert.deepEqual(writes.map(r=>[r.score,r.sessionWords[0].english]),[[1,'book'],[1,'book'],[1,'book']]);
+    assert.deepEqual(win.legacySelection,selected);
+    assert.deepEqual(JSON.parse(win.localStorage.getItem('selectedLibraryWordsCache')),selected);
+    assert.deepEqual(sessions.slice(3),prior);
+});
+
+test('听音提示和切换拼写前均隐藏答案，刷新保留输入，判分后揭示原释义',async t=>{
+    const {open,drafts}=localDraftFixture(t);
+    const first=await open();
+    await first.run("wordMetadataCache.set('cat',{});typingWordsRepetitionCount=1;words=[{english:'cat',chinese:'CAT 猫'}];launchHubExercise('library','typing-words')");
+    typeValue(first.el,first.win,'cat');await first.run('showCompletionScreen()');
+    await first.el('typing-dictation').onclick();
+    first.el('dictation-hint-toggle-btn').click();
+    assert.equal(first.el('chinese-prompt').querySelector('.dictation-revealed-text').textContent,'____ 猫');
+    typeValue(first.el,first.win,'ca');await first.run('closeDraft(takeDraft(),false)');
+    const [[id,raw]]=drafts;
+    assert.equal(raw.paper.questions[0].chinese,'CAT 猫');
+    const {el,win,writes,run}=await open();
+    el('draft-list').querySelector('.resume-draft').click();await turn();
+    assert.equal(el('english-input').value,'ca');
+    assert.doesNotMatch(el('chinese-prompt').textContent,/CAT/);
+    el('dictation-mode-toggle-btn').click();
+    assert.equal(el('chinese-prompt').textContent,'____ 猫');
+    typeValue(el,win,'cat');el('check-button').click();
+    assert.equal(el('chinese-prompt').textContent,'CAT 猫');
+    await run('showCompletionScreen()');
+    assert.equal(drafts.has(id),false);
+    assert.deepEqual([writes[0].score,writes[0].mode,writes[0].sessionWords[0].chinese],[1,'spelling','CAT 猫']);
+});
+
 async function openTestSheet(page,source='cat#猫\npear#梨'){
     const {el,run}=page;
     el('word-input').value=source;
@@ -1821,6 +2692,32 @@ async function openTestSheet(page,source='cat#猫\npear#梨'){
         input.dispatchEvent(new page.win.Event('input',{bubbles:true}));
     };
 }
+
+test('升级前的未交卷答案原样续答，旧词头和纯英文均得分，题面与无障碍标签隐藏英文',async t=>{
+    const {open,drafts,pending}=localDraftFixture(t);
+    const first=await open(), type=await openTestSheet(first,'book#书\npen#钢笔');
+    type(0,'book（名词）');type(1,'pe');
+    await first.run('closeDraft(takeDraft(),false)');
+    const [[id,draft]]=drafts;
+    draft.paper.questions=[
+        {english:'book（名词）',accepted:['book（名词）'],chinese:'BOOK 书'},
+        {english:'pen（名词）',accepted:['pen（名词）'],chinese:'pen 钢笔'}
+    ];
+    const raw=structuredClone(draft);
+    const {el,win,writes,sessions}=await open(), prior=structuredClone(sessions);
+    el('draft-list').querySelector('.resume-draft').click();await turn();
+    const fields=el('sheet-rows').querySelectorAll('input');
+    assert.deepEqual(Array.from(fields,f=>f.value),['book（名词）','pe']);
+    assert.deepEqual(Array.from(fields,f=>f.getAttribute('aria-label')),['第 1 题，____ 书','第 2 题，____ 钢笔']);
+    assert.doesNotMatch(el('sheet-rows').textContent,/book|pen/i);
+    assert.deepEqual(drafts.get(id),raw);
+    fields[1].value='pen';fields[1].dispatchEvent(new win.Event('input',{bubbles:true}));
+    await el('sheet-submit').onclick();await turn();
+    assert.deepEqual([sessions[0].id,writes.length,writes[0].score,drafts.size,pending.size],[id,1,2,0,0]);
+    assert.deepEqual(Array.from(writes[0].sessionWords,w=>w.english),['book','pen']);
+    assert.ok(writes[0].sessionWords.every(w=>!('response' in w)));
+    assert.deepEqual(sessions.slice(1),prior);
+});
 
 test('生成试卷只读原词，切换档案后移除上一个学员的题面及打印状态',async t=>{
     const {open,drafts,pending}=localDraftFixture(t);
@@ -1975,4 +2872,890 @@ test('升级前没有候选列表的试卷待存单按原格式补存，旧草�
     assert.equal(sessions[0].id,id);
     assert.deepEqual(structuredClone(writes[0].sessionWords),entry.record.sessionWords);
     assert.deepEqual(sessions.slice(1),original);
+});
+
+test('连续写入中首个事务失败，试卷更正、清空和跟打判分随下一次进度一起保存',async t=>{
+    for(const mode of ['cursor','next','clear','typing']){
+        const {open,store,drafts,pending}=localDraftFixture(t);
+        const p=await open(), prior=structuredClone(p.sessions);
+        const typing=mode==='typing';
+        let fill;
+        if(typing){
+            await p.run("wordMetadataCache.set('cat',{});typingWordsRepetitionCount=2;words=[{english:'cat',chinese:'猫'}];launchHubExercise('library','typing-words')");
+        }else{
+            fill=await openTestSheet(p);fill(0,'cta');
+            if(mode!=='next')fill(1,'pear');
+            await turn();
+        }
+        const [id]=drafts.keys(), gate=Promise.withResolvers(), save=store.save;
+        let first=true;
+        store.save=async(...args)=>{
+            if(first){first=false;await gate.promise;throw Error('模拟单次写入中断');}
+            return save(...args);
+        };
+        if(typing){
+            typeValue(p.el,p.win,'cat');typeValue(p.el,p.win,'c');
+        }else{
+            fill(0,'cat');
+            if(mode==='next')fill(1,'pear');
+            if(mode==='clear'){fill(0,'cts');fill(0,'');}
+            p.win.dispatchEvent(new p.win.Event('pagehide'));
+        }
+        const key='vocab-practice-tail:'+id;
+        assert.ok(p.win.sessionStorage.getItem(key));
+        const closing=p.run('closeDraft(takeDraft(),false)');
+        gate.resolve();await closing;await turn();
+        assert.equal(p.win.sessionStorage.getItem(key),null);
+        assert.deepEqual(p.sessions,prior);
+        const d=drafts.get(id);
+        assert.equal(d.summary.answered,typing || mode==='clear'?1:2);
+        if(typing)assert.deepEqual([d.steps[1].wasCorrect,d.steps[0].input],[true,'c']);
+        else assert.deepEqual(d.steps.slice(1).map(s=>s.response),[mode==='clear'?'':'cat','pear']);
+        const q=await open(),before=structuredClone(q.sessions);
+        q.run("wordMetadataCache.set('cat',{})");
+        q.el('draft-list').querySelector('.resume-draft').click();await turn();
+        if(typing){
+            assert.equal(q.el('english-input').value,'c');
+            typeValue(q.el,q.win,'cat');await q.run('showCompletionScreen()');
+        }else{
+            const fields=q.el('sheet-rows').querySelectorAll('input');
+            assert.deepEqual(Array.from(fields,f=>f.value),[mode==='clear'?'':'cat','pear']);
+            if(mode==='clear'){fields[0].value='cat';fields[0].dispatchEvent(new q.win.Event('input',{bubbles:true}));}
+            await q.el('sheet-submit').onclick();
+        }
+        await turn();
+        assert.deepEqual([q.sessions[0].id,q.writes.length,q.writes[0].score,q.writes[0].totalWords,drafts.size,pending.size],[id,1,2,2,0,0]);
+        assert.deepEqual(q.sessions.slice(1),before);
+    }
+});
+
+test('旧版同一进度编号漏写题目可以补回，内容冲突时保留两份且不自动覆盖',async t=>{
+    for(const mode of ['worksheet','typing','conflict']){
+        const {open,drafts,pending}=localDraftFixture(t);
+        const p=await open();
+        if(mode==='typing'){
+            await p.run("wordMetadataCache.set('cat',{});typingWordsRepetitionCount=2;words=[{english:'cat',chinese:'猫'}];launchHubExercise('library','typing-words')");
+            typeValue(p.el,p.win,'cat');typeValue(p.el,p.win,'c');
+        }else{
+            const fill=await openTestSheet(p);
+            fill(0,'cat');fill(1,'pear');
+        }
+        await turn();await p.run('closeDraft(takeDraft(),false)');
+        const [[id,d]]=drafts;
+        const {revision,index,answered,updatedAt}=d.summary;
+        delete d.summary.writer;
+        const key='vocab-practice-tail:'+id;
+        const tail=JSON.stringify({revision,index,answered,updatedAt,cursor:d.steps[0],updates:[d.steps[1]]});
+        if(mode==='typing')d.steps.pop();
+        else d.steps[1].response='cta';
+        if(mode==='conflict')d.summary.updatedAt++;
+        const original=structuredClone(d),q=await open(),before=structuredClone(q.sessions);
+        q.win.sessionStorage.setItem(key,tail);
+        await q.run('refreshDrafts()');
+        q.el('draft-list').querySelector('.resume-draft').click();await turn();
+        if(mode==='conflict'){
+            assert.deepEqual(drafts.get(id),original);
+            assert.equal(q.win.sessionStorage.getItem(key),tail);
+            assert.equal(q.run('practiceOwner'),null);
+        }else{
+            assert.equal(q.win.sessionStorage.getItem(key),null);
+            if(mode==='typing'){
+                assert.equal(q.el('english-input').value,'c');
+                assert.equal(drafts.get(id).steps[1].wasCorrect,true);
+            }else assert.deepEqual(Array.from(q.el('sheet-rows').querySelectorAll('input'),f=>f.value),['cat','pear']);
+        }
+        assert.deepEqual(q.sessions,before);assert.equal(pending.size,0);
+    }
+});
+
+test('试卷保存失败后取消离开保留输入，确认放弃仅撤回当前未存更改',async t=>{
+    const {open,store,drafts,pending}=localDraftFixture(t);
+    const p=await open(),prior=structuredClone(p.sessions);
+    const fill=await openTestSheet(p);
+    fill(0,'cat');fill(1,'pear');await turn();
+    const [[id,d]]=drafts,original=structuredClone(d);
+    const key='vocab-practice-tail:'+id;
+    p.win.sessionStorage.setItem(key+'-other','other');
+    const save=store.save,gate=Promise.withResolvers();
+    store.save=async()=>{await gate.promise;throw Error('模拟写入中断')};
+    fill(0,'wrong');
+    const prompts=[];
+    p.win.confirm=text=>{prompts.push(text);return prompts.length===2;};
+    const leaving=p.el('sheet-back').onclick();
+    assert.equal(prompts.length,0);
+    gate.resolve();await leaving;await turn();
+    assert.match(prompts[0],/放弃本页/);
+    assert.equal(p.el('sheet-rows').querySelector('input').value,'wrong');
+    assert.ok(p.win.sessionStorage.getItem(key));
+    store.save=save;
+    await p.el('sheet-back').onclick();await turn();await turn();
+    assert.equal(prompts.length,2);
+    assert.equal(p.win.sessionStorage.getItem(key),null);
+    assert.equal(p.win.sessionStorage.getItem(key+'-other'),'other');
+    assert.deepEqual(drafts.get(id),original);
+    p.el('draft-list').querySelector('.resume-draft').click();await turn();
+    assert.deepEqual(Array.from(p.el('sheet-rows').querySelectorAll('input'),f=>f.value),['cat','pear']);
+    assert.equal(p.writes.length,0);assert.equal(pending.size,0);assert.deepEqual(p.sessions,prior);
+});
+
+test('多场补存隔离首场冲突，正常场次只存一次，网络或档案变化立即停止',async t=>{
+    for(const mode of ['conflict','offline','switch']){
+        const {open,pending}=localDraftFixture(t);
+        const p=await open(), prior=structuredClone(p.sessions);
+        p.win.setDoc=async()=>{throw Error('模拟断线')};
+        for(let i=0;i<2;i++){
+            await p.run(startSpelling);await p.run(correctCat);await p.run('showCompletionScreen()');
+            p.run('goBackToMainMenu()');await turn();
+        }
+        assert.equal(pending.size,2);assert.deepEqual(p.sessions,prior);
+        const [[first,entry],[second]]=pending;
+        const original=structuredClone(entry);
+        const q=await open();
+        const other=structuredClone(entry.record);
+        other.sessionWords[0].english='owl';
+        q.sessions.unshift({id:first,...other});
+        const before=structuredClone(q.sessions),read=q.win.getDocFromServer;
+        const requests=[];
+        q.win.getDocFromServer=async path=>{
+            requests.push(path.split('/').at(-1));
+            if(mode==='offline')throw Error('模拟断网');
+            if(mode==='switch')q.run('applyProfile(allUserProfiles[1])');
+            return read(path);
+        };
+        const retry=q.el('retry-practice');
+        await Promise.all([retry.onclick(),retry.onclick()]);await turn();
+        assert.deepEqual(pending.get(first),original);
+        if(mode==='conflict'){
+            assert.deepEqual(requests,[first,second]);
+            assert.deepEqual([...pending.keys()],[first]);
+            assert.equal(q.sessions[0].id,second);
+            assert.equal(q.writes.length,1);
+            assert.match(q.el('message-dialog-text').textContent,/同一编号.*未覆盖/);
+            assert.match(q.el('pending-practice-text').textContent,/1 场.*冲突/);
+            await retry.onclick();await turn();
+            assert.equal(q.writes.length,1);assert.deepEqual([...pending.keys()],[first]);
+            assert.deepEqual(structuredClone(q.sessions.slice(1)),before);
+        }else{
+            assert.deepEqual(requests,[first]);
+            assert.deepEqual([...pending.keys()],[first,second]);
+            assert.equal(q.writes.length,0);assert.deepEqual(structuredClone(q.sessions),before);
+            if(mode==='switch')assert.equal(q.el('pending-practice').hidden,true);
+        }
+    }
+});
+
+
+test('在线试卷多答案转间隔复习和学习分析，刷新、听音切换、补存与原题兼容',async t=>{
+    for(const mode of ['review','analysis','dictation']){
+        const {open,drafts,pending}=localDraftFixture(t);
+        const p=await open(),first=structuredClone(p.sessions);
+        const fill=await openTestSheet(p,'big#大的\nlarge#大的');
+        fill(0,'small');await p.el('sheet-submit').onclick();await turn();
+        const expected=['big','large'];
+        assert.deepEqual(structuredClone(p.writes[0].sessionWords[0].accepted),expected);
+        await p.el('sheet-back').onclick();await turn();
+        const prior=structuredClone(p.sessions);
+        const list=mode==='analysis'?'analyzeLearningData().practice.selected':'getReviewPlan(filterSessionsByProfile(allPracticeSessions),null).selected';
+        await p.run("wordMetadataCache.set('big',{});launchReviewMode('spelling',"+list+".filter(w=>w.english==='big'))");
+        const [[id,d]]=drafts;
+        assert.deepEqual(d.paper.questions[0].accepted,expected);
+        if(mode==='dictation')p.el('dictation-mode-toggle-btn').click();
+        typeValue(p.el,p.win,'lar');await p.run('closeDraft(takeDraft(),false)');
+        assert.deepEqual(structuredClone(p.sessions),prior);
+        const q=await open();
+        q.sessions.splice(0,q.sessions.length,...structuredClone(prior));
+        q.run("wordMetadataCache.set('big',{})");
+        q.el('draft-list').querySelector('.resume-draft').click();await turn();
+        assert.equal(q.el('english-input').value,'lar');
+        typeValue(q.el,q.win,'large');q.el('check-button').click();
+        const put=q.win.setDoc;
+        q.win.setDoc=async()=>{throw Error('模拟断线')};
+        await q.run('showCompletionScreen()');await turn();
+        assert.deepEqual([...pending.keys()],[id]);assert.equal(drafts.size,0);
+        q.win.setDoc=put;await q.el('retry-practice').onclick();await turn();
+        const [saved]=q.writes;
+        const correct=mode!=='dictation',word=saved.sessionWords[0];
+        assert.deepEqual([q.sessions[0].id,saved.source,saved.score,saved.totalWords,word.english,word.wasCorrect,word.answerMode],
+            [id,'review',Number(correct),1,correct?'large':'big',correct,correct?'spelling':'dictation']);
+        assert.deepEqual(structuredClone(word.accepted),expected);
+        assert.equal(q.run('currentWrongSessions().some(s=>s.id==='+JSON.stringify(id)+')'),!correct);
+        assert.deepEqual(structuredClone(q.sessions.slice(1)),prior);assert.deepEqual(q.sessions.slice(2),first);
+        assert.equal(pending.size,0);
+    }
+});
+
+test('试卷连续写入失败仍保留最新输入，另一标签页已续答时不重放旧分支',async t=>{
+    for(const otherTab of [false,true]){
+        const {open,store,drafts,pending}=localDraftFixture(t);
+        const first=await open(),type=await openTestSheet(first);
+        type(0,'cta');await first.run('closeDraft(takeDraft(),false)');
+        const [id]=drafts.keys(),key='vocab-practice-tail:'+id;
+        const resume=async page=>{
+            page.el('draft-list').querySelector('.resume-draft').click();await turn();await turn();
+        };
+        const enter=(page,i,answer)=>{
+            const field=page.el('sheet-rows').querySelectorAll('input')[i];
+            field.value=answer;field.dispatchEvent(new page.win.Event('input',{bubbles:true}));
+        };
+        const q=await open();
+        await resume(q);
+        const save=store.save;
+        store.save=async()=>{throw Error('模拟连续写入失败')};
+        enter(q,0,'ca');await turn();enter(q,0,'cat');await turn();enter(q,1,'pear');await turn();
+        const tail=q.win.sessionStorage.getItem(key);
+        assert.deepEqual(JSON.parse(tail).updates.map(v=>v.response),['cat','pear']);
+        assert.equal(drafts.get(id).steps[1].response,'cta');
+        const page=await open(),old=structuredClone(page.sessions);
+        page.win.sessionStorage.setItem(key,tail);
+        await page.run('refreshDrafts()'); // 此时原标签仍持有锁
+        await q.run('closeDraft(takeDraft(),false)');store.save=save;
+        if(otherTab){
+            const other=await open();await resume(other);enter(other,0,'newer');
+            await other.run('closeDraft(takeDraft(),false)');
+            const current=structuredClone(drafts.get(id));
+            await resume(page);
+            assert.equal(page.run('practiceOwner'),null);
+            assert.match(page.el('message-dialog-text').textContent,/保留两份进度/);
+            assert.equal(page.win.sessionStorage.getItem(key),tail);
+            assert.deepEqual(drafts.get(id),current);
+            assert.equal(current.steps[1].response,'newer');
+        }else{
+            await resume(page);
+            assert.deepEqual(Array.from(page.el('sheet-rows').querySelectorAll('input'),f=>f.value),['cat','pear']);
+            assert.equal(page.win.sessionStorage.getItem(key),null);
+        }
+        assert.equal(page.writes.length,0);assert.equal(pending.size,0);assert.deepEqual(page.sessions,old);
+    }
+});
+
+test('放弃更改时清除本页暂存被拒则留在原卷，不谎报成功或改写旧稿',async t=>{
+    const {open,drafts,store}=localDraftFixture(t);
+    const page=await open(),type=await openTestSheet(page);
+    type(0,'cat');await turn();
+    const [[id,d]]=drafts,before=structuredClone(d),key='vocab-practice-tail:'+id;
+    store.save=async()=>{throw Error('模拟暂存失败')};
+    type(0,'wrong');await turn();
+    const tail=page.win.sessionStorage.getItem(key);
+    const storage=page.win.Storage.prototype,remove=storage.removeItem;
+    page.win.confirm=()=>true;
+    storage.removeItem=function(k){if(k===key)throw Error('模拟拒绝清理');return remove.call(this,k)};
+    try{await page.el('sheet-back').onclick();}finally{storage.removeItem=remove;}
+    assert.equal(page.run('activeDraft.id'),id);
+    assert.equal(page.win.sessionStorage.getItem(key),tail);
+    assert.equal(page.el('sheet-rows').querySelector('input').value,'wrong');
+    assert.deepEqual(drafts.get(id),before);
+    assert.equal(page.writes.length,0);
+    await page.el('sheet-back').onclick();await turn();
+    assert.equal(page.run('activeDraft'),null);
+    assert.equal(page.win.sessionStorage.getItem(key),null);
+    assert.deepEqual(drafts.get(id),before);
+});
+
+test('半词返回可继续、保留进度再返回，续练时仍可再次保留，原编号只结算一次',async t=>{
+    for(const mode of ['spelling','dictation','typing-words','correction']){
+        const {open,drafts,pending}=localDraftFixture(t);
+        const p=await open(),prior=structuredClone(p.sessions);
+        await p.run("wordMetadataCache.set('cat',{});typingWordsRepetitionCount=1;words=[{english:'cat',chinese:'猫'}];launchHubExercise('library','"+(mode==='correction'?'spelling':mode)+"')");
+        if(mode==='correction'){typeValue(p.el,p.win,'cta');p.el('check-button').click();}
+        typeValue(p.el,p.win,'ca');
+        const [id]=drafts.keys();
+        const resume=async page=>{
+            page.el('draft-list').querySelector('.resume-draft').click();await turn();await turn();
+            assert.equal(page.el('english-input').value,'ca');
+            assert.equal(page.run('activeDraft.id'),id);
+        };
+        p.el('back-to-menu-button').click();await turn();
+        assert.ok(p.el('quiz-leave')?.open);
+        p.el('leave-continue').click();
+        assert.equal(p.el('english-input').value,'ca');
+        assert.equal(p.el('quiz-leave').open,false);
+        for(let i=0;i<2;i++){
+            if(i)await resume(p);
+            p.el('back-to-menu-button').click();
+            p.el('leave-keep').click();p.el('leave-keep').click();await turn();await turn();
+            assert.equal(p.run('practiceOwner'),null);
+            assert.equal(drafts.get(id).steps[0].input,'ca');
+            assert.equal(drafts.get(id).steps[0].correcting,mode==='correction');
+            assert.equal(drafts.get(id).steps[0].listening,mode==='dictation');
+            assert.deepEqual(p.sessions,prior);assert.equal(pending.size,0);
+        }
+        const q=await open(),before=structuredClone(q.sessions);
+        q.run("wordMetadataCache.set('cat',{})");
+        await resume(q);
+        typeValue(q.el,q.win,'cat');
+        if(mode==='spelling'||mode==='dictation')q.el('check-button').click();
+        await q.run('showCompletionScreen()');await turn();
+        assert.deepEqual([q.writes.length,q.sessions[0].id,q.writes[0].totalWords,q.writes[0].score,drafts.size,pending.size],
+            [1,id,1,Number(mode!=='correction'),0,0]);
+        assert.deepEqual(q.sessions.slice(1),before);
+    }
+});
+
+test('半词暂存失败留在原页，稍后重试成功，明确结束只计已判分的题',async t=>{
+    for(const keep of [true,false]){
+        const {open,store,drafts,pending}=localDraftFixture(t);
+        const p=await open(),prior=structuredClone(p.sessions);
+        await p.run("wordMetadataCache.set('cat',{});typingWordsRepetitionCount=2;words=[{english:'cat',chinese:'猫'}];launchHubExercise('library','typing-words')");
+        typeValue(p.el,p.win,'cat');typeValue(p.el,p.win,'c');await turn();
+        const [[id,d]]=drafts,original=structuredClone(d),save=store.save;
+        store.save=async()=>{throw Error('模拟暂存失败')};
+        typeValue(p.el,p.win,'ca');await turn();
+        p.el('back-to-menu-button').click();await turn();
+        assert.ok(p.el('quiz-leave')?.open);
+        p.el('leave-keep').click();await turn();
+        assert.match(p.el('leave-status').textContent,/未能保存/);
+        assert.deepEqual(drafts.get(id),original);
+        assert.equal(p.el('english-input').value,'ca');
+        assert.equal(pending.size,0);assert.deepEqual(p.sessions,prior);
+        store.save=save;
+        if(keep){
+            p.el('leave-keep').click();await turn();await turn();
+            assert.equal(p.run('practiceOwner'),null);
+            assert.equal(drafts.get(id).steps[0].input,'ca');
+            assert.equal(drafts.get(id).summary.answered,1);
+            assert.deepEqual(p.sessions,prior);
+        }else{
+            p.el('leave-finish').click();p.el('leave-finish').click();await turn();await turn();
+            assert.deepEqual([p.sessions[0].id,p.writes.length,p.writes[0].score,p.writes[0].totalWords,drafts.size],[id,1,1,1,0]);
+            assert.deepEqual(p.sessions.slice(1),prior);
+        }
+    }
+});
+
+test('半词等待保存时切换身份不串档，主动放弃首题不会把未提交内容计错',async t=>{
+    for(const switching of [true,false]){
+        const {open,drafts,store,pending}=localDraftFixture(t);
+        const p=await open(),prior=structuredClone(p.sessions);
+        await p.run(startSpelling);typeValue(p.el,p.win,'ca');await turn();
+        const [id]=drafts.keys();
+        p.el('back-to-menu-button').click();await turn();
+        assert.ok(p.el('quiz-leave')?.open);
+        if(switching){
+            const gate=Promise.withResolvers(),save=store.save;
+            store.save=async(...args)=>{await gate.promise;return save(...args)};
+            p.el('leave-keep').click();
+            assert.equal(p.el('leave-finish').disabled,true);
+            await p.init('other');gate.resolve();await turn();await turn();
+            assert.equal(p.el('draft-list').childElementCount,0);
+            assert.equal(drafts.get(id).steps[0].input,'ca');
+            assert.equal(drafts.get(id).summary.owner.userId,'device');
+        }else{
+            p.el('leave-finish').click();await turn();
+            assert.equal(drafts.size,0);assert.match(p.el('message-dialog-text').textContent,/未答题/);
+        }
+        assert.equal(p.el('quiz-leave').open,false);
+        assert.deepEqual(p.sessions,prior);assert.equal(pending.size,0);assert.equal(p.writes.length,0);
+    }
+});
+
+test('同词不同义跟打转默写后两题答错，结算和立即攻坚都保留题面，刷新后不重复计分',async t=>{
+    const {open,drafts}=localDraftFixture(t);
+    const p=await open(),prior=structuredClone(p.sessions);
+    await p.run("wordMetadataCache.set('bank',{});typingWordsRepetitionCount=1;words=[{english:'bank',chinese:'银行'},{english:'bank',chinese:'河岸'}];launchHubExercise('library','typing-words')");
+    for(let i=0;i<2;i++)typeValue(p.el,p.win,'bank');
+    await p.run('showCompletionScreen()');await p.el('typing-spelling').onclick();
+    for(let i=0;i<2;i++){
+        typeValue(p.el,p.win,'bad');p.el('check-button').click();typeValue(p.el,p.win,'bank');
+        p.el('next-button').click();await turn();
+    }
+    await turn();
+    const meanings=['河岸','银行'];
+    assert.deepEqual(Array.from(p.writes[1].sessionWords,w=>w.chinese).sort(),meanings);
+    assert.equal(p.el('wrong-words-list').querySelectorAll('li').length,2);
+    const button=p.el('retest-session-wrong-btn');
+    assert.match(button.textContent,/2 题/);
+    button.click();await turn();
+    assert.deepEqual(Array.from(p.run('words'),w=>w.chinese).sort(),meanings);
+    typeValue(p.el,p.win,'ba');await p.run('closeDraft(takeDraft(),false)');
+    const [id]=drafts.keys();
+    const q=await open(),before=structuredClone(q.sessions);
+    q.run("wordMetadataCache.set('bank',{})");
+    q.el('draft-list').querySelector('.resume-draft').click();await turn();
+    assert.equal(q.el('english-input').value,'ba');
+    for(let i=0;i<2;i++){
+        typeValue(q.el,q.win,'bank');q.el('check-button').click();q.el('next-button').click();await turn();
+    }
+    assert.deepEqual([q.sessions[0].id,q.writes.length,q.writes[0].score,q.writes[0].totalWords],[id,1,2,2]);
+    assert.deepEqual(Array.from(q.writes[0].sessionWords,w=>w.chinese).sort(),meanings);
+    assert.deepEqual(q.sessions.slice(1),before);assert.deepEqual(p.sessions.slice(2),prior);
+});
+
+test('间隔复习和分析优先最近错义，两义都错时各出一题，跨日答对一义不抹去另一义',async t=>{
+    const p=app(t);
+    const record=(id,chinese,ok,days,alt)=>({...session(id,'A',ok,days),profileId:'a',mode:'spelling',
+        sessionWords:[{english:'bank',chinese,wasCorrect:ok,timeTakenSeconds:1,...(alt?{accepted:['bank',alt]}:{})}]});
+    p.sessions.splice(0,p.sessions.length,record('older','银行',true,8),record('recent','河岸',false,3,'shore'),session('other','B',false));
+    await p.init();
+    const check=async expected=>{
+        const prior=structuredClone(p.sessions);
+        await p.run('loadPracticeSessionsFromFirestore()');await turn();
+        const plan=p.run('getReviewPlan(filterSessionsByProfile(allPracticeSessions),null)');
+        const analysis=p.run('analyzeLearningData()');
+        assert.equal(plan.totalPracticedWords,1);assert.equal(analysis.distinctWords,1);
+        assert.equal(analysis.totalWords,p.sessions.filter(s=>s.profileId==='a').length);
+        for(const rows of [plan.selected,analysis.practice.selected]){
+            assert.deepEqual(Array.from(rows,w=>w.chinese),expected);
+            for(const w of rows)assert.deepEqual(structuredClone(w.accepted),w.chinese==='银行'?['bank','lender']:['bank','shore']);
+        }
+        assert.deepEqual(p.sessions,prior);
+    };
+    await check(['河岸']);
+    p.sessions.unshift(record('again','银行',false,2,'lender'),record('repeat',' 银行 ',false,2,'lender'));
+    await check(['银行','河岸']);
+    assert.equal(p.run('getReviewPlan(filterSessionsByProfile(allPracticeSessions),1).selected.length'),1);
+    p.sessions.unshift(record('pass','银行',true,1,'lender'));
+    await check(['河岸']);
+    await p.run("launchReviewMode('spelling',getReviewPlan(filterSessionsByProfile(allPracticeSessions),null).selected)");
+    assert.equal(p.el('chinese-prompt').textContent,'河岸');
+    typeValue(p.el,p.win,'shore');p.el('check-button').click();await p.run('showCompletionScreen()');
+    assert.deepEqual([p.writes[0].score,p.writes[0].sessionWords[0].english],[1,'shore']);
+});
+
+test('旧词性与新词头共用学习统计和复习题，保留两次原始作答及词库原件',async t=>{
+    const p=app(t);
+    const row=(id,english,days)=>({...session(id,'A',false,days),profileId:'a',mode:'spelling',
+        sessionWords:[{english,chinese:'书',wasCorrect:false,timeTakenSeconds:2}]});
+    p.sessions.splice(0,p.sessions.length,row('old','book（名词）',5),row('new','book',3),session('other','B',false));
+    const prior=structuredClone(p.sessions);
+    await p.init();
+    const analysis=p.run('analyzeLearningData()');
+    assert.deepEqual([analysis.distinctWords,analysis.totalWords,analysis.mastery.weak.length,analysis.mastery.weak[0].totalCount],[1,2,1,2]);
+    assert.deepEqual(Array.from(analysis.practice.selected,w=>w.english),['book']);
+    assert.equal(p.el('wrong-words-count-display').textContent,'1');
+    for(const english of ['book','book（名词）']){
+        p.win.seed=[{english,chinese:'书'}];p.run('applySelection(seed)');
+        const plan=p.run('getReviewPlan(filterSessionsByProfile(allPracticeSessions),null,new Date(),getCurrentLibraryWordSet())');
+        assert.deepEqual(Array.from(plan.selected,w=>[w.english,w.chinese,w.totalCount,w.errorCount]),[['book','书',2,2]]);
+        assert.equal(p.run('selectedLibraryWords[0].english'),english);
+    }
+    p.run("switchHubSegment('wrong');selectHubMode('wrong','spelling')");
+    p.el('hub-wrong-btn-select-all').click();
+    assert.equal(p.run("selectedWrongWords('spelling').words.length"),1);
+    await p.run("launchReviewMode('spelling',getReviewPlan(filterSessionsByProfile(allPracticeSessions),null).selected)");
+    assert.deepEqual(Array.from(p.run('words'),w=>w.english),['book']);
+    typeValue(p.el,p.win,'book');p.el('check-button').click();await p.run('showCompletionScreen()');
+    assert.equal(p.writes[0].score,1);assert.deepEqual(p.sessions.slice(1),prior);
+});
+
+test('草稿初次写入不可用时不承诺暂存，取消退出保留输入并扣除对话框等待时间',async t=>{
+    const {open,store,drafts}=localDraftFixture(t);
+    const p=await open(),prior=structuredClone(p.sessions);
+    store.save=async()=>{throw Error('模拟无可用空间')};
+    let clock=1000;
+    p.win.performance.now=()=>clock;
+    await p.run(startSpelling);
+    clock+=1000;
+    typeValue(p.el,p.win,'ca');p.el('back-to-menu-button').click();
+    assert.ok(p.el('quiz-leave').open && p.el('leave-keep').hidden);
+    assert.match(p.el('leave-status').textContent,/无法保存/);
+    clock+=60000;
+    p.el('leave-continue').click();
+    assert.equal(p.el('english-input').value,'ca');
+    assert.deepEqual(p.sessions,prior);
+    clock+=1000;
+    typeValue(p.el,p.win,'cat');p.el('check-button').click();await p.run('showCompletionScreen()');
+    assert.deepEqual([p.writes.length,p.writes[0].score,p.writes[0].sessionWords[0].timeTakenSeconds,drafts.size],[1,1,2,0]);
+    assert.deepEqual(p.sessions.slice(1),prior);
+});
+
+test('保留进度尚未返回时切换身份，已判题和半词一起留给原档案，续答按原编号只计一场',async t=>{
+    for(const mode of ['typing-words','spelling','dictation','correction']){
+        const {open,drafts,pending,store}=localDraftFixture(t);
+        const p=await open(),before=structuredClone(p.sessions);
+        p.run("wordMetadataCache.set('cat',{});typingWordsRepetitionCount=2");
+        if(mode==='typing-words'){
+            await p.run("words=[{english:'cat',chinese:'猫'}];launchHubExercise('library','typing-words')");
+            typeValue(p.el,p.win,'cat');
+        }else if(mode==='correction'){
+            await p.run(startSpelling);
+            typeValue(p.el,p.win,'cta');p.el('check-button').click();
+        }else{
+            await p.run("words=[{english:'cat',chinese:'猫'},{english:'dog',chinese:'狗'}];launchHubExercise('library','"+mode+"')");
+            typeValue(p.el,p.win,p.run('words[0].english'));p.el('check-button').click();p.el('next-button').click();
+        }
+        const target=p.run('words[currentWordIndex].english'),input=target.slice(0,2);
+        typeValue(p.el,p.win,input);await turn();await turn();
+        const [[id,prior]]=drafts;
+        assert.equal(prior.summary.answered,1);
+        const gate=Promise.withResolvers(),save=store.save;
+        store.save=async(...args)=>{await save(...args);await gate.promise};
+        p.el('back-to-menu-button').click();p.el('leave-keep').click();await turn();
+        assert.ok(p.el('leave-keep').disabled);
+        await p.init('other');gate.resolve();await turn();await turn();
+        assert.equal(p.el('quiz-leave').open,false);assert.equal(p.el('english-input').value,'');
+        assert.equal(p.el('draft-list').childElementCount,0);
+        assert.deepEqual(p.sessions,before);
+        assert.deepEqual([drafts.size,pending.size,p.writes.length],[1,0,0]);
+        const current=drafts.get(id);
+        assert.deepEqual(current.paper,prior.paper);assert.deepEqual(current.summary.owner,prior.summary.owner);
+        assert.deepEqual(current.steps.slice(1),prior.steps.slice(1));assert.equal(current.steps[0].input,input);
+        store.save=save;
+        const q=await open(),original=structuredClone(q.sessions);
+        q.el('draft-list').querySelector('.resume-draft').click();await turn();await turn();
+        assert.equal(q.el('english-input').value,input);assert.equal(q.run('activeDraft.id'),id);
+        typeValue(q.el,q.win,target);
+        if(mode==='dictation'||mode==='spelling')q.el('check-button').click();
+        await q.run('showCompletionScreen()');await turn();
+        assert.deepEqual([q.sessions[0].id,q.writes.length,q.writes[0].score,q.writes[0].totalWords,drafts.size,pending.size],
+            [id,1,mode==='correction'?0:2,mode==='correction'?1:2,0,0]);
+        assert.deepEqual(q.sessions.slice(1),original);
+    }
+});
+
+test('保留半词后写入失败再切换身份，原档案能核对标签页暂存，继续或明确结束可撤回保留选择',async t=>{
+    for(const action of ['switch','continue','finish']){
+        const {open,drafts,pending,store}=localDraftFixture(t);
+        const p=await open(),prior=structuredClone(p.sessions);
+        await p.run("wordMetadataCache.set('cat',{});typingWordsRepetitionCount=2;words=[{english:'cat',chinese:'猫'}];launchHubExercise('library','typing-words')");
+        typeValue(p.el,p.win,'cat');typeValue(p.el,p.win,'c');await turn();
+        const [id]=drafts.keys(),save=store.save;
+        store.save=async()=>{throw Error('模拟设备写入失败')};
+        typeValue(p.el,p.win,'ca');await turn();
+        p.el('back-to-menu-button').click();await p.el('leave-keep').onclick();
+        assert.match(p.el('leave-status').textContent,/未能保存/);
+        store.save=save;
+        if(action==='finish'){
+            await p.el('leave-finish').onclick();await turn();
+            assert.deepEqual([p.writes.length,p.sessions[0].id,p.writes[0].totalWords,drafts.size],[1,id,1,0]);
+            assert.deepEqual(p.sessions.slice(1),prior);
+        }else{
+            if(action==='continue')p.el('leave-continue').click();
+            await p.init('other');await turn();await turn();
+            assert.deepEqual(p.sessions,prior);assert.equal(p.el('draft-list').childElementCount,0);
+            if(action==='continue'){
+                assert.deepEqual([drafts.size,pending.size,pending.get(id)?.record.totalWords],[0,1,1]);
+            }else{
+                assert.deepEqual([drafts.size,pending.size],[1,0]);
+                await p.init('device');await p.run('refreshDrafts()');await turn();await turn();
+                assert.equal(drafts.get(id).steps[0].input,'ca');
+                assert.deepEqual(p.sessions,prior);
+            }
+        }
+    }
+});
+
+test('保留进度等待期间共享授权失效，原共享草稿不结算也不转到本机空间',async t=>{
+    const {open,drafts,pending,store}=localDraftFixture(t);
+    const p=await open(),prior=structuredClone(p.sessions);
+    p.run("syncCode='demo-shared';profileSpace=getUserDataPath()");
+    await p.run("wordMetadataCache.set('cat',{});typingWordsRepetitionCount=2;words=[{english:'cat',chinese:'猫'}];launchHubExercise('library','typing-words')");
+    typeValue(p.el,p.win,'cat');typeValue(p.el,p.win,'ca');await turn();
+    const [[id,old]]=drafts;assert.match(old.summary.owner.path,/demo-shared/);
+    const gate=Promise.withResolvers(),save=store.save;
+    store.save=async(...args)=>{await gate.promise;await save(...args)};
+    p.el('back-to-menu-button').click();p.el('leave-keep').click();
+    const revoked=p.run('leaveSharedSpace(true)');await turn();
+    gate.resolve();await revoked;await turn();await turn();
+    assert.equal(p.run('syncCode'),'');assert.equal(p.el('quiz-leave').open,false);
+    assert.deepEqual([drafts.size,pending.size,p.el('draft-list').childElementCount,p.writes.length],[1,0,0,0]);
+    assert.deepEqual(drafts.get(id).paper,old.paper);
+    assert.equal(drafts.get(id).steps[0].input,'ca');
+    assert.deepEqual(p.sessions,prior);
+});
+
+test('自动复习和分析中旧词头待核对时，正常题仍能开练、保留半词并按原编号结算',async t=>{
+    for(const route of ['spelling','typing','analysis']){
+        const {open,drafts,pending}=localDraftFixture(t);
+        const p=await open();
+        const record=(id,english,chinese)=>({...session(id,'A',false,3),profileId:'a',mode:'spelling',
+            sessionWords:[{english,chinese,wasCorrect:false,timeTakenSeconds:1}]});
+        p.sessions.splice(0,p.sessions.length,record('amb','test（待核对）','测验'),record('cat','cat','猫'),
+            record('book','book（名词）','书'),{...record('other','other（说明）','其他'),profileName:'B',profileId:'b'});
+        const old=structuredClone(p.sessions);
+        await p.run('loadPracticeSessionsFromFirestore()');await turn();
+        p.run("wordMetadataCache.set('book',{});wordMetadataCache.set('cat',{})");
+        if(route==='analysis'){
+            p.run('showAnalysisPanel()');
+            assert.match(p.el('analysis-content').textContent,/test（待核对）/);
+            p.el('analysis-start').click();
+        }else{
+            if(route==='typing')p.el('review-details').querySelector('[data-mode="typing"]').click();
+            assert.equal(p.el('review-summary-title').textContent,'今日复习 2 词');
+            assert.match(p.el('review-check').textContent,/test（待核对）/);
+            assert.doesNotMatch(p.el('review-check').textContent,/other（说明）/);
+            p.el('review-quick-start').click();
+        }
+        await turn();await turn();
+        assert.equal(p.el('quiz-section').style.display,'block');
+        const targets=Array.from(p.run('words'),w=>w.english);
+        assert.deepEqual([...targets].sort(),['book','cat']);
+        const [id]=drafts.keys();
+        typeValue(p.el,p.win,targets[0].slice(0,1));p.el('back-to-menu-button').click();
+        await p.el('leave-keep').onclick();await turn();
+        assert.deepEqual(p.sessions,old);assert.equal(pending.size,0);
+        const q=await open(),prior=structuredClone(q.sessions);
+        q.el('draft-list').querySelector('.resume-draft').click();await turn();await turn();
+        assert.equal(q.el('english-input').value,targets[0].slice(0,1));
+        for(const target of targets){
+            typeValue(q.el,q.win,target);
+            if(route!=='typing'){q.el('check-button').click();q.el('next-button').click()}
+            await turn();
+        }
+        if(route==='typing')await q.run('showCompletionScreen()');
+        await turn();
+        assert.deepEqual([q.writes.length,q.sessions[0].id,q.writes[0].score,q.writes[0].totalWords,drafts.size],[1,id,2,2,0]);
+        assert.deepEqual(q.sessions.slice(1),prior);
+    }
+});
+
+test('旧词头全部待核对时停用空练习，其他模式仍可选，换档后清空提示且不写历史',async t=>{
+    const p=app(t);
+    const row=(id,english)=>({...session(id,'A',false),profileId:'a',mode:'spelling',
+        sessionWords:[{english,chinese:'测验',wasCorrect:false,timeTakenSeconds:2}]});
+    p.sessions.splice(0,p.sessions.length,row('a','test（待核对）'),row('b','<b>word</b>（旧备注）'),session('b1','B',false));
+    const prior=structuredClone(p.sessions);
+    await p.init();
+    assert.equal(p.el('review-quick-start').hidden,true);
+    assert.equal(p.el('review-extra-challenge-btn'),null);
+    assert.match(p.el('review-details').textContent,/待核对/);
+    assert.match(p.el('review-check').textContent,/2 个词/);
+    assert.equal(p.el('review-check').querySelector('b'),null);
+    const mode=m=>p.el('review-details').querySelector('[data-mode="'+m+'"]').click();
+    for(const m of ['flashcard','typing','mcq','spelling']){
+        mode(m);
+        const filtered=['spelling','typing'].includes(m);
+        assert.equal(p.el('review-quick-start').hidden,filtered);
+        assert.equal(p.run('currentDisplayReviewWords.length'),filtered?0:2);
+        assert.equal(!!p.el('review-check').textContent,filtered);
+    }
+    p.run('showAnalysisPanel()');
+    assert.equal(p.el('analysis-start'),null);
+    assert.match(p.el('analysis-content').textContent,/test（待核对）/);
+    p.run("hideAnalysisPanel();applyProfile(allUserProfiles.find(p=>p.id==='b'),false)");
+    await turn();
+    assert.equal(p.el('review-check').textContent,'');
+    assert.equal(p.el('review-quick-start').hidden,false);
+    assert.deepEqual(p.sessions,prior);assert.equal(p.writes.length,0);
+});
+
+test('随机加练只选可练词，选词范围没有正常题时不越界，手动选词仍逐条核对',async t=>{
+    const p=app(t);
+    const old='pen（待确认）';
+    p.sessions.splice(0,p.sessions.length,{...session('ok','A',true,0),sessionWords:['cat',old].map(english=>({english,chinese:'示例',wasCorrect:true}))});
+    const prior=structuredClone(p.sessions);
+    await p.init();
+    assert.match(p.el('review-extra-challenge-btn').textContent,/随机练 1 词/);
+    p.run("applySelection([{english:'pen（待确认）',chinese:'示例'}]);currentReviewScope='library';updateReviewCard()");
+    assert.equal(p.el('review-extra-challenge-btn'),null);
+    assert.equal(p.el('review-quick-start').hidden,true);
+    await p.run("launchHubExercise('library','spelling')");
+    assert.match(p.el('message-dialog-text').textContent,/核对英文词头/);
+    assert.equal(p.run('practiceOwner'),null);
+    p.el('message-dialog-close-button').click();
+    p.run("currentReviewScope='all';updateReviewCard()");
+    p.el('review-extra-challenge-btn').click();await turn();await turn();
+    assert.deepEqual(Array.from(p.run('words'),w=>w.english),['cat']);
+    assert.deepEqual(p.sessions,prior);assert.equal(p.writes.length,0);
+});
+
+// 同一英文可能对应不同题目。复习范围只用于新组题，旧记录、词库和草稿不跟着筛掉。
+function reviewRecord(id,english,chinese,correct,days,accepted=null) {
+    return {...session(id,'A',correct,days),profileId:'a',practiceMode:'单词拼写',mode:'spelling',
+        sessionWords:[{english,chinese,wasCorrect:correct,timeTakenSeconds:1,...(accepted?{accepted}:{})}]};
+}
+
+test('已选词按明确释义复习，未选错义不抢占配额，切回全部仍优先错义',async t=>{
+    const p=app(t);
+    p.sessions.splice(0,p.sessions.length,
+        reviewRecord('finance','bank',' 银行 ',true,6,['bank','lender']),reviewRecord('river','bank','河岸',false,2,['bank','shore']),
+        reviewRecord('noun','book（名词）','书',false,4),reviewRecord('verb','book','预订',false,3,['book','reserve']));
+    const prior=structuredClone(p.sessions);
+    await p.init();
+    const selection=[{english:'BANK',chinese:'银行'},{english:'book','chinese':'书'}];
+    p.win.selection=structuredClone(selection);
+    p.run("applySelection(selection);currentReviewScope='library';updateReviewCard()");
+    const items=()=>structuredClone(p.run('currentDisplayReviewWords.map(w=>[w.english,w.chinese,w.accepted]).sort()'));
+    for(const mode of ['spelling','typing','flashcard','mcq']){
+        p.el('review-details').querySelector('[data-mode="'+mode+'"]').click();
+        assert.deepEqual(items(),[['bank','银行',['bank','lender']],['book','书',null]]);
+        assert.equal(p.el('review-summary-title').textContent,'已选词 2 词');
+    }
+    p.el('review-details').querySelector('[data-mode="spelling"]').click();
+    p.el('review-details').querySelector('[data-scope="all"]').click();
+    assert.deepEqual(items().map(w=>w[1]),['河岸','书','预订']);
+    p.el('review-details').querySelector('[data-scope="library"]').click();
+    assert.deepEqual(structuredClone(p.run('selectedLibraryWords')),selection);
+    p.run("applySelection([selection[0]])");
+    p.el('review-quick-start').click();await turn();await turn();
+    assert.equal(p.el('chinese-prompt').textContent,'银行');
+    assert.deepEqual(structuredClone(p.run('words[0].accepted')),['bank','lender']);
+    assert.deepEqual(p.sessions,prior);
+});
+
+test('已选释义缺失或不符时不借用其他题面，混合范围和随机加练仅含能确认的题',async t=>{
+    const p=app(t);
+    p.sessions.splice(0,p.sessions.length,reviewRecord('missing','bank',null,false,4),reviewRecord('other','book','预订',false,2),
+        reviewRecord('good','cat','猫',true,0),reviewRecord('bad','cat','猫科动物',false,2));
+    const prior=structuredClone(p.sessions);
+    await p.init();
+    p.run("applySelection([{english:'bank',chinese:'银行'},{english:'book（名词）',chinese:'书'}]);currentReviewScope='library';updateReviewCard()");
+    assert.equal(p.el('review-quick-start').hidden,true);
+    assert.equal(p.el('review-extra-challenge-btn'),null);
+    assert.match(p.el('review-check').textContent,/历史.*释义.*未获取|历史.*缺少.*释义/);
+    assert.match(p.el('review-check').textContent,/bank/);
+    assert.doesNotMatch(p.el('review-check').textContent,/预订/);
+    p.run("applySelection([...selectedLibraryWords,{english:'cat',chinese:'猫'}])");
+    assert.equal(p.el('review-quick-start').hidden,true);
+    assert.match(p.el('review-extra-challenge-btn').textContent,/随机练 1 词/);
+    p.el('review-extra-challenge-btn').click();await turn();await turn();
+    assert.deepEqual(structuredClone(p.run('words.map(w=>[w.english,w.chinese])')),[['cat','猫']]);
+    assert.deepEqual(p.sessions,prior);
+});
+
+test('熟记速验只保护本义，刷新后其他错义仍可复习和分析，切换范围和档案不串用',async t=>{
+    const p=app(t);
+    p.sessions.splice(0,p.sessions.length,reviewRecord('finance','bank','银行',false,5,['bank','lender']),
+        reviewRecord('river','bank','河岸',false,2,['bank','shore']),{...reviewRecord('other','bank','河岸',false,2),profileId:'b',profileName:'B'});
+    const before=structuredClone(p.sessions);
+    await p.init();p.el('review-expand').click();p.el('open-review-list-btn').click();
+    p.win.document.querySelector('.review-modal-master-btn[data-chinese="河岸"]').click();
+    p.el('verify-spelling-input').value='bank';await p.el('verify-submit-btn').onclick();await turn();
+    const cues=()=>Array.from(p.run('currentDisplayReviewWords'),w=>w.chinese);
+    assert.deepEqual(cues(),['银行']);
+    assert.equal(p.win.document.querySelectorAll('.review-modal-master-btn').length,1);
+    assert.match(p.el('verify-feedback').textContent,/河岸/);
+    assert.deepEqual([p.writes.length,p.writes[0].practiceMode,p.writes[0].mode,p.writes[0].countsForAccuracy],[1,'标记熟记','mastery-meaning',false]);
+    assert.deepEqual(p.sessions.slice(1),before);
+    p.run("closeMasteryVerifyGate()");
+    await p.run('loadPracticeSessionsFromFirestore()');await turn();
+    assert.deepEqual(cues(),['银行']);
+    const analysis=p.run('analyzeLearningData()');
+    assert.deepEqual([analysis.totalWords,analysis.independentAttempts,analysis.distinctWords],[2,2,1]);
+    assert.deepEqual(structuredClone(analysis.practice.selected.map(w=>[w.chinese,w.accepted])),[['银行',['bank','lender']]]);
+    p.run("applySelection([{english:'BANK',chinese:' 河岸 '}]);currentReviewScope='library';updateReviewCard()");
+    assert.deepEqual(cues(),[]);
+    assert.equal(p.el('review-extra-challenge-btn'),null);
+    p.run("currentReviewScope='all';applyProfile(allUserProfiles[1])");
+    assert.deepEqual(cues(),['河岸']);
+    p.run("applyProfile(allUserProfiles[0])");
+    assert.deepEqual(cues(),['银行']);
+    assert.deepEqual(p.sessions.slice(1),before);
+});
+
+test('新熟记各义独立到期和遇错解除，旧整词熟记仍按完整档案核对，缺失释义不覆盖明确题面',async t=>{
+    const p=app(t);
+    const mark=(id,meaning,days,legacy=false)=>({...reviewRecord(id,'book（名词）',meaning,true,days),
+        practiceMode:'标记熟记',source:'mastery',mode:legacy?null:'mastery-meaning',countsForAccuracy:false});
+    const old=reviewRecord('old','book',' 书 ',false,50), other=reviewRecord('other','book','预订',false,45);
+    const noun=mark('noun','书',4),verb=mark('verb','预订',9);
+    const again=reviewRecord('again','BOOK','预订',false,2);
+    p.sessions.splice(0,p.sessions.length,old,other,noun,verb);
+    await p.init();
+    const due=(days=0,filter=false)=>Array.from(p.run('getReviewPlan(practiceView().rows,null,new Date(Date.now()+'+days+'*86400000),'+(filter?'getCurrentLibraryWordSet()':'null')+').selected'),w=>w.chinese);
+    assert.deepEqual(due(),[]);assert.deepEqual(due(22),['预订']);assert.deepEqual(due(27),['预订','书']);
+    const change=async(...extras)=>{
+        p.sessions.splice(0,p.sessions.length,old,other,...extras);
+        await p.run('loadPracticeSessionsFromFirestore()');await turn();
+    };
+    await change(again,noun,verb);assert.deepEqual(due(),['预订']);
+    await change(mark('none',null,1));assert.deepEqual(due(),['预订','书']);
+    const legacy=mark('legacy','书',4,true);
+    await change(legacy);assert.deepEqual(due(),[]);
+    p.run("applySelection([{english:'book',chinese:'书'}])");
+    assert.deepEqual(due(0,true),[]);
+    await change(again,legacy);assert.deepEqual(due(0,true),['书']);
+    assert.deepEqual(due(),['预订','书']);
+    assert.equal(p.writes.length,0);
+});
+
+test('同义拼写按完整候选组只出一题，跨日答对实际备选词后刷新不再推同题，旧记录与未结算草稿安全',async t=>{
+    const {open,drafts,pending}=localDraftFixture(t);
+    const history=[reviewRecord('old','big','大的',false,8,['big','large']),reviewRecord('other','large',' 大的 ',true,6,['large','big'])];
+    const run=async()=>{
+        const p=await open();
+        p.sessions.splice(0,p.sessions.length,...structuredClone(history));
+        await p.run("wordMetadataCache.set('big',{});wordMetadataCache.set('large',{});loadPracticeSessionsFromFirestore()");await turn();
+        return p;
+    };
+    const p=await run();
+    for(const rows of [p.run('currentDisplayReviewWords'),p.run('analyzeLearningData().practice.selected')]){
+        assert.deepEqual(structuredClone(rows.map(w=>[w.english,w.chinese,w.accepted])),[['big','大的',['big','large']]]);
+    }
+    p.el('review-quick-start').click();await turn();await turn();
+    typeValue(p.el,p.win,'lar');p.el('back-to-menu-button').click();p.el('leave-keep').click();await turn();await turn();
+    const [[id,old]]=drafts;
+    assert.equal(old.paper.questions.length,1);
+    const q=await run();
+    q.el('draft-list').querySelector('.resume-draft').click();await turn();await turn();
+    assert.equal(q.el('english-input').value,'lar');
+    typeValue(q.el,q.win,'large');q.el('check-button').click();await q.run('showCompletionScreen()');await turn();
+    assert.deepEqual([q.writes.length,q.sessions[0].id,q.writes[0].score,q.writes[0].totalWords,drafts.size,pending.size],[1,id,1,1,0,0]);
+    assert.equal(q.writes[0].sessionWords[0].english,'large');
+    assert.deepEqual(structuredClone(q.writes[0].sessionWords[0].accepted),['big','large']);
+    assert.deepEqual(q.sessions.slice(1),history);assert.deepEqual(p.sessions,history);
+    await q.run("goBackToMainMenu();loadPracticeSessionsFromFirestore()");await turn();
+    assert.equal(q.run('currentDisplayReviewWords.length'),0);
+    assert.match(q.el('review-extra-challenge-btn').textContent,/随机练 1 词/);
+    const analysis=q.run('analyzeLearningData()');
+    assert.deepEqual([analysis.practice.selected.length,analysis.distinctWords,analysis.totalWords,analysis.independentCorrect],[0,2,3,2]);
+    assert.equal(q.run("currentWrongSessions().length"),1);
+    q.run("applySelection([{english:'big',chinese:'大的'}]);currentReviewScope='library';updateReviewCard()");
+    assert.equal(q.run('currentDisplayReviewWords.length'),0);
+});
+
+test('错题本同义拼写合并反序候选，切换听写保留两个发音目标，跟打和原错题不变',async t=>{
+    const p=app(t);
+    p.sessions.splice(0,p.sessions.length,reviewRecord('one','big','大的',false,5,['big','large']),
+        reviewRecord('two','large','大的',false,4,['large','big']));
+    const before=structuredClone(p.sessions);
+    await p.init();p.run("switchHubSegment('wrong');selectHubMode('wrong','spelling')");
+    p.el('hub-wrong-btn-select-all').click();
+    for(const [mode,n] of [['spelling',1],['dictation',2],['typing-words',2],['spelling',1]]){
+        p.win.modeName=mode;
+        p.run("selectHubMode('wrong',modeName)");
+        assert.equal(p.run("selectedWrongWords(modeName).words.length"),n);
+        assert.match(p.el('hub-wrong-stat-tag').textContent,new RegExp('共 '+n+' 词'));
+    }
+    await p.run("launchHubExercise('wrong','spelling')");
+    assert.equal(p.run('words.length'),1);
+    assert.deepEqual(Array.from(p.run('words[0].accepted')).sort(),['big','large']);
+    assert.deepEqual(p.sessions,before);
+});
+
+test('熟记后的分析不从历史薄弱词补回已保护的释义，缺少提示单独列出',async t=>{
+    const p=app(t);
+    p.sessions.splice(0,p.sessions.length,reviewRecord('river','bank','河岸',false,4),reviewRecord('unknown','bank',null,false,1));
+    await p.init();await p.run("markWordAsMastered('bank','河岸')");await turn();
+    const analysis=p.run('analyzeLearningData()');
+    assert.deepEqual(structuredClone(analysis.practice.selected),[]);
+    assert.deepEqual(structuredClone(analysis.practice.missing),['bank']);
+    assert.equal(p.run('currentDisplayReviewWords[0].chinese'),null);
+});
+
+test('同义组命中后的下个复习日按实际答对词核对，新错立即恢复，互不相同的答案组不丢失',async t=>{
+    const p=app(t);
+    p.sessions.splice(0,p.sessions.length,reviewRecord('old','big','大的',false,8,['big','large']),
+        reviewRecord('hit','large','大的',true,1,['big','large']));
+    await p.init();
+    assert.equal(p.run('currentDisplayReviewWords.length'),0);
+    assert.equal(p.run('analyzeLearningData().practice.selected.length'),0);
+    assert.equal(p.run('getReviewPlan(practiceView().rows,null,new Date(Date.now()+2*86400000)).selected.length'),1);
+    p.sessions.unshift(reviewRecord('miss','big','大的',false,0,['big','large']),reviewRecord('other','big','大的',false,2,['big','huge']));
+    await p.run('loadPracticeSessionsFromFirestore()');await turn();
+    assert.deepEqual(structuredClone(p.run('currentDisplayReviewWords.map(w=>w.accepted)')),[['big','large'],['big','huge']]);
+    p.run("currentReviewMode='typing';updateReviewCard()");
+    assert.deepEqual(Array.from(p.run('currentDisplayReviewWords'),w=>w.english),['big']);
+    p.run("switchHubSegment('wrong');selectHubMode('wrong','spelling')");
+    p.el('hub-wrong-btn-select-all').click();
+    const wrong=p.run("selectedWrongWords('spelling').words");
+    assert.deepEqual(structuredClone(wrong.map(w=>w.accepted).sort()),[['big','huge'],['big','large']]);
+    assert.equal(p.writes.length,0);
+});
+
+test('旧卷两道同组错题仍按原题结算，新开立即攻坚只练一次',async t=>{
+    const p=app(t);await p.init();
+    const before=structuredClone(p.sessions);
+    await p.run("wordMetadataCache.set('big',{});wordMetadataCache.set('large',{});launchReviewMode('spelling',[{english:'big',chinese:'大的',accepted:['big','large']},{english:'large',chinese:'大的',accepted:['large','big']}])");
+    for(let i=0;i<2;i++){
+        typeValue(p.el,p.win,'small');p.el('check-button').click();
+        typeValue(p.el,p.win,p.run("words[currentWordIndex].english"));p.el('next-button').click();await turn();
+    }
+    await turn();
+    assert.deepEqual([p.writes.length,p.writes[0].totalWords,p.writes[0].score],[1,2,0]);
+    assert.deepEqual(Array.from(p.writes[0].sessionWords,w=>w.english).sort(),['big','large']);
+    assert.deepEqual(p.sessions.slice(1),before);
+    assert.match(p.el('retest-session-wrong-btn').textContent,/1 题/);
+    p.el('retest-session-wrong-btn').click();await turn();
+    assert.equal(p.run('words.length'),1);
+    assert.deepEqual(Array.from(p.run('words[0].accepted')).sort(),['big','large']);
 });
