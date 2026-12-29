@@ -6117,3 +6117,202 @@ test('连续练习与续练分别标注发音自检范围，恢复后无自检�
         assert.equal(local.drafts.size,0);assert.equal(local.pending.size,0);
     }
 });
+
+// 短语与句子只改变播放方案，练习、识别和草稿仍对应完整原题。
+const phraseSample='be no worse off';
+const clipWord=a=>new URL(a.src).searchParams.get('audio');
+
+test('短语连播在单词卡和跟打中可重听，暂停、半词和换卡不触发旧题自检或结算',async t=>{
+    for(const mode of ['flashcard','typing-words']){
+        const p=await selfCheckFixture(t),{voice,win,el,run,play,type,mics,drafts,old,writes}=p;
+        const typing=mode==='typing-words';
+        run("typingPrefs.read='each';wordMetadataCache.set('be no worse off',{})");
+        const rows=[phraseSample,'cat'].map(english=>({english,chinese:'示例',flashcardData:{word:english,chinese:'示例'}}));
+        const id=await startListenQuiz(p,mode,rows);await turn();
+        const last=()=>voice.played.at(-1);
+        assert.equal(clipWord(last()),phraseSample);last().onerror();last().onerror();
+        assert.equal(clipWord(last()),'be');play();const cancelled=last(),late=cancelled.onended;
+        if(typing){
+            type('be no');el('typing-pause').click();await turn();
+            assert.equal(drafts.get(id).steps[0].input,'be no');el('typing-resume').click();
+        }
+        el(typing?'speak-again-button':'flashcard-speak-button').click();
+        late();assert.equal(mics.length,0);
+        for(const word of ['be','no','worse off']){
+            assert.equal(clipWord(last()),word);assert.equal(mics.length,0);play();
+        }
+        assert.equal(mics.length,1);p.say(mics[0],phraseSample);mics[0].onend();
+        assert(run('pronunciationResult.matched'));
+        if(typing)assert.equal(el('english-input').value,'be no');
+        else{
+            el('flashcard-speak-button').click();play();const stale=last().onended;
+            await run('showFlashcard(1)');stale();assert.equal(mics.length,1);
+            assert.equal(clipWord(last()),'cat');
+        }
+        assert.equal(writes.length,0);assert.deepEqual(p.sessions,old);
+        assert.equal(run('activeDraft.id'),id);assert.equal(p.pending.size,0);
+        assert.doesNotMatch(JSON.stringify(drafts.get(id)),/"(reading|spoken|pronunciation|split)"/);
+        assert.equal(win.document.hidden,false);
+    }
+});
+
+test('短语连播只在最后一段完成后允许听写和四选一判分，中断与重试均保留原题和旧记录',async t=>{
+    for(const mode of ['dictation','mcq']){
+        const p=await selfCheckFixture(t),{voice,play,el,run,writes,drafts,old}=p;
+        const mc=mode==='mcq',id=await startListenQuiz(p,mode,[{english:phraseSample,chinese:'情况不会更糟'}]);
+        const last=()=>voice.played.at(-1);
+        const lock=()=>{
+            if(mc)assert.equal(el('mc-options-container').querySelectorAll('button:enabled').length,0);
+            else assert(el('check-button').disabled);
+            assert.equal(p.mics.length,0);assert.equal(run('words[0].wasCorrect'),null);
+            assert.equal(writes.length,0);assert.equal(drafts.get(id).summary.answered,0);
+        };
+        last().onerror();last().onerror();play();lock();
+        if(!mc)p.type('be no');
+        const overdue=last().onended;last().onerror();overdue();lock();
+        el(mc?'mc-speak-button':'dictation-retry').click();
+        for(const word of ['be','no','worse off']){
+            lock();assert.equal(clipWord(last()),word);play();
+        }
+        if(mc){
+            assert.equal(el('mc-options-container').querySelectorAll('button:enabled').length,4);
+            chooseMc(p,phraseSample);el('mc-next-button').click();
+        }else{
+            assert.equal(el('english-input').value,'be no');assert.equal(p.mics.length,1);
+            p.type(phraseSample);el('check-button').click();el('next-button').click();
+        }
+        await turn();await turn();
+        assert.deepEqual(writes.map(w=>[w.score,w.totalWords,w.sessionWords[0].english]),[[1,1,phraseSample]]);
+        assert.equal(p.sessions[0].id,id);assert.deepEqual(p.sessions.slice(1),old);
+        assert.equal(drafts.size,0);assert.equal(p.pending.size,0);
+    }
+});
+
+test('短语连播缺少后半段不跳词，重听才使用获准的浏览器整句朗读，明确只用有道则重试原片段',()=>{
+    const f=voiceFixture(),done=[],last=()=>f.played.at(-1),opts={ended:s=>done.push(s),manual:true};
+    f.read('come back',opts);last().onerror();playToEnd(last());last().onerror();
+    assert.equal(f.spoken.length,0);assert.deepEqual(done,[]);assert.match(f.notices[0],/中断/);
+    f.read('come back',opts);
+    assert.deepEqual(f.spoken.map(u=>u.text),['come back']);assert.equal(f.played.length,3);
+    f.spoken[0].onstart();f.spoken[0].onend();
+    f.read('come back',{...opts,browser:false});
+    for(const word of ['come','back']){assert.equal(clipWord(last()),word);playToEnd(last());}
+    assert.deepEqual(done,['come back','come back']);assert.equal(f.spoken.length,1);
+});
+
+test('短语连播长句逐段预取，超过缓存容量仍播完整句，单次请求不超过长度限制',()=>{
+    const f=voiceFixture(),done=[],segments=[];
+    const text='This morning we saw a small red bird in the tree and watched it carry a green leaf to its nest before it flew over the river and came back to the old house.';
+    assert.equal(youdaoUrl(text),null);f.read(text,{browser:false,ended:s=>done.push(s)});
+    assert.equal(f.clips.length,2);
+    for(let i=0;i<50 && !done.length;i++){
+        const part=f.played[i],s=clipWord(part);
+        assert(s.length<=120);segments.push(s);playToEnd(part);
+        assert(f.clips.filter(a=>a.src).length<=16);
+    }
+    assert.equal(segments.join(' ')+'.',text);assert.deepEqual(done,[text]);
+    assert.deepEqual(f.spoken,[]);assert.deepEqual(f.notices,[]);f.player.clear();
+});
+
+test('短语连播先试整段，保留可用组合，失败的组合才拆词，重听、语速和口音互不干扰',async()=>{
+    const f=voiceFixture(),done=[],start=[];
+    const read=(accent,rate)=>f.read(phraseSample,{accent,rate,manual:true,ended:s=>done.push(s),started:s=>start.push(s.source)});
+    const part=()=>f.played.at(-1);
+    read('us',.8);
+    assert.deepEqual(f.clips.map(clipWord),[phraseSample]);
+    const full=part(),old=full.onended;
+    full.onerror();full.reject(Error('媒体重复通知'));await turn();old();
+    assert.equal(clipWord(part()),'be no');
+    const tail=f.clips.find(a=>a.src&&clipWord(a)==='worse off');
+    assert(tail);tail.readyState=4;
+    part().onerror();
+    for(const word of ['be','no','worse off']){
+        assert.equal(clipWord(part()),word);assert.equal(part().playbackRate,.8);
+        assert.equal(new URL(part().src).searchParams.get('type'),'2');
+        if(word==='worse off')assert.equal(part(),tail);
+        assert.deepEqual(done,[]);playToEnd(part());
+    }
+    assert.deepEqual(start,['youdao']);assert.deepEqual(done,[phraseSample]);
+    read('us',1.2);
+    for(const word of ['be','no','worse off']){
+        assert.equal(clipWord(part()),word);assert.equal(part().playbackRate,1.2);playToEnd(part());
+    }
+    read('uk',1);assert.equal(clipWord(part()),phraseSample);part().onerror();
+    for(const word of ['be no','worse off']){
+        assert.equal(clipWord(part()),word);assert.match(part().src,/type=1$/);playToEnd(part());
+    }
+    assert.deepEqual(done,Array(3).fill(phraseSample));assert.equal(start.length,3);
+    assert.deepEqual(f.spoken,[]);assert.deepEqual(f.notices,[]);assert.equal(f.timers.size,0);
+    f.tick(300000);read('us',1);assert.equal(clipWord(part()),phraseSample);f.player.clear();
+    assert(f.clips.every(a=>!a.src && a.paused));
+});
+
+test('短语连播预载失败后直接按词读，没读的词组可再拆，已发声的残段不能替换或误报播完',()=>{
+    const f=voiceFixture(),done=[];
+    f.player.preload([phraseSample],'youdao');f.clips[0].onerror();
+    f.read(phraseSample,{ended:s=>done.push(s)});
+    const first=f.played[0];assert.equal(clipWord(first),'be no');
+    const tail=f.clips.at(-1);assert.equal(clipWord(tail),'worse off');tail.onerror();
+    playToEnd(first);assert.equal(clipWord(f.played[1]),'worse');playToEnd(f.played[1]);
+    const last=f.played[2],late=last.onended;assert.equal(clipWord(last),'off');
+    last.onplaying();last.onerror();late();
+    assert.deepEqual(done,[]);assert.deepEqual(f.spoken,[]);assert.match(f.notices.at(-1),/中断/);
+    f.player.clear();f.read(phraseSample);assert.equal(clipWord(f.played.at(-1)),phraseSample);
+    f.played.at(-1).onplaying();f.played.at(-1).onerror();
+    assert.equal(f.played.length,4);assert.deepEqual(f.spoken,[]);f.player.clear();
+});
+
+test('短语连播慢网共用起播预算，失败后只按授权整句朗读一次，停止后不补播',async()=>{
+    for(const browser of [true,false]){
+        const f=voiceFixture(),done=[];
+        f.read(phraseSample,{browser,ended:s=>done.push(s)});
+        f.tick(1249);assert.equal(f.spoken.length,0);assert.equal(f.played.length,3);
+        const late=f.played.at(-1).onended;f.tick(1);
+        for(const a of f.played)a.reject(Error('迟到'));
+        await turn();late();f.tick(5000);
+        assert.deepEqual(f.spoken.map(v=>v.text),browser?[phraseSample]:[]);
+        assert.equal(f.notices.length,Number(!browser));assert.deepEqual(done,[]);
+        if(browser){f.spoken[0].onstart();f.spoken[0].onend();assert.deepEqual(done,[phraseSample]);}
+        assert.equal(f.timers.size,0);
+    }
+    const f=voiceFixture();f.read('good morning');f.played[0].onerror();
+    const a=f.played[1],old=a.onended;a.onplaying();f.player.stop();old();a.reject(Error());await turn();
+    assert.equal(f.played.length,2);assert.equal(f.spoken.length,0);assert.equal(f.timers.size,0);
+    f.read('good morning',{sources:[]});assert.equal(f.spoken[0].text,'good morning');f.player.clear();
+});
+
+test('短语连播保留原文、缩写、连字符、标点、斜线和重复词，遇到数字或不支持的题面不漏读',()=>{
+    for(const [raw,parts,reading] of [
+        ["Don't stop, please!",["Don't",'stop','please'],"Don't stop, please!"],
+        ['ice-cream / go home',['ice-cream','slash','go','home'],'ice-cream slash go home'],
+        ['P.E. class',['P.E.','class'],'P.E. class'],
+        ['very very good',['very','very','good'],'very very good'],
+        ['rock & roll',['rock','and','roll'],'rock and roll']
+    ]){
+        const f=voiceFixture(),done=[];
+        f.read(raw,{ended:s=>done.push(s)});
+        for(const expected of parts){
+            for(let i=0;i<2 && clipWord(f.played.at(-1)).includes(' ');i++)f.played.at(-1).onerror();
+            assert.deepEqual(done,[]);assert.equal(clipWord(f.played.at(-1)),expected);
+            playToEnd(f.played.at(-1));
+        }
+        assert.deepEqual(done,[reading]);assert.deepEqual(f.spoken,[]);
+    }
+    for(const raw of ['Room 42','A + B','R&D','hello '.repeat(51).trim(),'a'.repeat(121)+' end']){
+        const f=voiceFixture();f.read(raw);f.played[0]?.onerror();
+        assert.equal(f.played.length,Number(raw.length<=120));assert.equal(f.spoken[0].text,raw);f.player.clear();
+    }
+    const f=voiceFixture();f.read('good morning 隐私备注');
+    assert.deepEqual(f.clips,[]);assert.deepEqual(f.spoken,[]);
+});
+
+test('短语连播遇到新元素播放限制时仅沿用前一个元素一次，首段禁止自动播放不强行重试',async()=>{
+    const f=voiceFixture(),done=[],deny=a=>a.reject(new DOMException('blocked','NotAllowedError'));
+    f.read('good morning',{ended:r=>done.push(r)});
+    f.played[0].onerror();const good=f.played[1];playToEnd(good);
+    const morning=f.played[2],late=morning.onended;deny(morning);await turn();late();
+    assert.equal(f.played[3],good);assert.equal(clipWord(good),'morning');assert.deepEqual(done,[]);
+    playToEnd(good);assert.deepEqual(done,['good morning']);assert.deepEqual(f.notices,[]);
+    f.player.clear();f.read(phraseSample);deny(f.played[4]);await turn();
+    assert.equal(f.played.length,5);assert.match(f.notices[0],/自动播放/);assert.deepEqual(f.spoken,[]);
+});

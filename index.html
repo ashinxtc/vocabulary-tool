@@ -6651,7 +6651,7 @@ shine#发光"></textarea>
                         <div id="voice-warning" role="status"></div>
                     </div>
                     <div class="settings-row">
-                        <div><label for="youdao-voice-checkbox" class="settings-row-label">有道词典发音</label><div class="settings-row-desc">优先使用，自动朗读时会预取后续最多 3 个不同词</div></div>
+                        <div><label for="youdao-voice-checkbox" class="settings-row-label">有道词典发音</label><div class="settings-row-desc">优先读完整短语或句子，缺音时按词组或单词连播。自动朗读预取后续最多 3 个不同词</div></div>
                         <input type="checkbox" class="settings-checkbox" id="youdao-voice-checkbox" checked>
                     </div>
                     <div class="settings-row">
@@ -6912,7 +6912,7 @@ shine#发光"></textarea>
         import {readOfficeText,worksheetDocx} from './office-input.mjs?v=quiz7';
         import {uniqueVocabulary,completeMeanings,missingNotice,sourceGroups,resolveGroups,prepareOptions,checkedSentences} from './vocabulary-import.mjs?v=quiz7';
         import {mountLibraryPicker} from './library-picker.mjs?v=quiz7';
-        import {createPronunciationPlayer,spokenHeadword,dictationFormatHint,phoneticForAccent,speechLocale,voiceRate} from './pronunciation.mjs?v=quiz7';
+        import {createPronunciationPlayer,spokenHeadword,dictationFormatHint,phoneticForAccent,speechLocale,voiceRate} from './pronunciation.mjs?v=quiz8';
         import {normalizeWordText,learningWordKey,learningQuestionKey,spellingGroup,uniqueSpellingQuestions,validAnswerList,practiceEnglish,practiceQuestion,questionMeaning,typingProgress,typingSyllableStarts,typingMask,typingCounters,countTyping,typingMetrics,typingAccuracyText,typingFollowupWords,uniqueTypingWords,typingMistakes,typingDrill,parseVocabularyText,unsupportedFileReason,prepareWorksheet,gradeWorksheet} from './practice-input.mjs?v=quiz7';
 
         // 用于答案比较：在归一化基础上再转小写（宽松匹配）

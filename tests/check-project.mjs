@@ -43,7 +43,8 @@ function inspect(dir){
             const module=path.split('?')[0];
             let local=posix.join(expr.startsWith('require')?requireBase:base,module);
             if(!name.startsWith('tests/') && module.endsWith('.mjs')){
-                assert.equal(path,module+'?v=quiz7',name+' 的本地模块版本不一致');
+                const version=local==='pronunciation.mjs'?'quiz8':'quiz7';
+                assert.equal(path,module+'?v='+version,name+' 的本地模块版本不一致');
             }
             if(!posix.extname(local))local+='.js';
             assert.ok(required.has(local),name+' 引用了清单外的文件 '+local);
@@ -92,7 +93,7 @@ try{
     inspect(copy);
     // 直接加载副本的模块图，逐个检查页面实际使用的命名导出。单纯语法检查不会链接模块。
     const entry=read(copy,'index.html').split('<script type="module">')[1].split('</script>')[0];
-    const imports=[...entry.matchAll(/import\s*\{([^}]+)\}\s*from\s*['"](\.\/[^'"]+\.mjs\?v=quiz7)['"]/g)];
+    const imports=[...entry.matchAll(/import\s*\{([^}]+)\}\s*from\s*['"](\.\/[^'"]+\.mjs\?v=quiz[78])['"]/g)];
     assert.deepEqual(imports.map(m=>m[2].slice(2).split('?')[0]).sort(),
         files.filter(name=>name.endsWith('.mjs') && !name.includes('/')).sort());
     for(const [,names,specifier] of imports){

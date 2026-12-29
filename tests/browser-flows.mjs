@@ -1974,7 +1974,7 @@ async function checkInlineTyping(open,store,auth){
         const assets=await p.evaluate(()=>performance.getEntriesByType('resource').map(r=>new URL(r.name))
             .filter(u=>u.pathname.endsWith('.mjs')).map(u=>u.pathname+u.search));
         assert.deepEqual([...new Set(assets)].sort(),['learning-data','practice-history','practice-store','practice-input',
-            'library-picker','office-input','vocabulary-import','pronunciation'].map(n=>'/'+n+'.mjs?v=quiz7').sort());
+            'library-picker','office-input','vocabulary-import','pronunciation'].map(n=>'/'+n+'.mjs?v='+(n==='pronunciation'?'quiz8':'quiz7')).sort());
         await click(p,'hub-tab-custom');await fill(p,'word-input','big#大的\nlarge#大的');
         await start(p);await p.keyboard.type('biglarge');
         await click(p,'typing-spelling');await show(p,'check-button');
@@ -3045,7 +3045,7 @@ async function checkVoiceSafety(open,store,auth) {
             const row={audio:url.searchParams.get('audio'),accent:url.searchParams.get('type'),hidden:document.hidden,
                 locked:document.getElementById('check-button').disabled,ended:false};
             window.plays.push(row);
-            if(window.rejectAudio)return Promise.reject(new DOMException('模拟音源失败','NotSupportedError'));
+            if(window.rejectAudio || window.missingClips?.includes(row.audio))return Promise.reject(new DOMException('模拟音源失败','NotSupportedError'));
             this.addEventListener('ended',()=>{row.ended=true},{once:true});
             return play.call(this);
         };
@@ -3098,6 +3098,38 @@ async function checkVoiceSafety(open,store,auth) {
         };
         return {p,uid,ref,profiles,reload,checkDraft,checkResult};
     };
+    {
+        const {p,uid,reload}=await prepareVoiceReview('短语连播');
+        const old=await history(store,uid),text='be no worse off';
+        const missing=()=>p.evaluate(s=>window.missingClips=[s,'be no'],text);
+        await missing();await start(p,text+'#情况不会更糟');
+        const [{id}]=(await readPracticeDrafts(p)).items;
+        const verify=async()=>{
+            assert.equal(await heard(p,4),'worse off');
+            assert.deepEqual(await p.evaluate(()=>window.plays.map(x=>[x.audio,x.locked,x.ended])),
+                [[text,true,false],['be no',true,false],['be',true,true],['no',true,true],['worse off',true,true]]);
+            assert(await p.locator('#check-button').isEnabled());
+        };
+        await verify();
+        await fill(p,'english-input','be no');
+        await click(p,'speak-again-button');assert.equal(await heard(p,7),'worse off');
+        assert.deepEqual(await p.evaluate(()=>window.plays.slice(5).map(x=>x.audio)),['be','no','worse off']);
+        assert.equal(await p.locator('#english-input').inputValue(),'be no');
+        await click(p,'back-to-menu-button');await show(p,'quiz-leave');
+        await click(p,'leave-keep');await show(p,'practice-drafts');await reload();
+        assert.deepEqual(await history(store,uid),old);await missing();
+        await p.locator('.resume-draft').click();await verify();
+        assert.equal(await p.locator('#english-input').inputValue(),'be no');
+        await answer(p,text);await click(p,'next-button');await show(p,'score-display');
+        const rows=await history(store,uid);
+        for(const [key,value] of old)assert.deepEqual(rows.get(key),value);
+        const added=[...rows].filter(([key])=>!old.has(key));
+        assert.deepEqual(added.map(([key,s])=>[key,s.mode,s.score,s.totalWords,...s.sessionWords.map(w=>w.english)]),
+            [[id,'dictation',1,1,text]]);
+        await until(async()=>(await readPracticeDrafts(p)).items.length===0,'短语原编号结算');
+        await p.context().close();
+        console.log('PASS 短语连播仅在全段播完后允许判分，手动重听、暂存和刷新不丢输入，按完整原题记录一次');
+    }
     {
         const {p,reload,checkDraft,checkResult}=await prepareVoiceReview('切换后暂存');
         await start(p,'cat#猫\nowl#猫头鹰');

@@ -33,13 +33,38 @@ export function youdaoUrl(text,accent='us') {
     return 'https://dict.youdao.com/dictvoice?audio='+encodeURIComponent(word)+'&type='+(accent==='uk'?1:2);
 }
 
-// 有道对整句 "and slash or" 可能返回空音频。各段是同一题的顺序录音，不能当作备选地址。
+// 先请求原文。只有含空格的英文才准备分词方案，不把 R&D 这样的单个词头拆开。
+// 保留撇号、连字符和缩写。若有无法单独朗读的内容（如数字），不能漏读后放行判分。
+function phraseParts(text,accent) {
+    if (!text.includes(' ')) return [];
+    const initialism=/^(?:[a-z]\.){2,}$/i;
+    const tokens=youdaoText(text).split(' ').map(s=>initialism.test(s)?s:s.replace(/[.,!?;:]+$/g,''));
+    if (tokens.length<2 || !tokens.every(s=>s.length<=120 && (initialism.test(s) || /^[a-z]+(?:[.'-][a-z]+)*'?$/i.test(s)))) return [];
+    const single=s=>({url:youdaoUrl(s,accent)});
+    if (tokens.length===2) return tokens.map(single);
+    const parts=[];
+    // 从末尾配对，尽可能保留句尾的连读。两词原文已经试过，直接拆开。
+    if (tokens.length%2) parts.push(single(tokens[0]));
+    for (let i=tokens.length%2;i<tokens.length;i+=2) {
+        const pair=tokens.slice(i,i+2);
+        const url=youdaoUrl(pair.join(' '),accent),split=pair.map(single);
+        if (url) parts.push({url,split});
+        else parts.push(...split);
+    }
+    return parts;
+}
+
+// 斜线和各段都属于同一题。分词只替换当前尚未起播的段，不改变其他段的顺序。
 function youdaoParts(word,accent) {
-    if (!/[/／]/.test(word)) return [youdaoUrl(word,accent)].filter(Boolean);
-    if (word.length>120) return [];
+    // 英文导入上限 300 字符。超过单次请求上限时，只发送可完整拆解的英文小段。
+    if (word.length>300) return [];
+    if (word.length>120) return phraseParts(word,accent);
     const parts=word.split(/([/／])/).map(part=>part.trim()).filter(Boolean);
-    const urls=parts.map(part=>youdaoUrl(/[/／]/.test(part)?'slash':part,accent));
-    return urls.every(Boolean)?urls:[];
+    const plan=parts.map(part=>{
+        const text=/[/／]/.test(part)?'slash':part;
+        return {url:youdaoUrl(text,accent),split:phraseParts(text,accent)};
+    });
+    return plan.every(part=>part.url)?plan:[];
 }
 
 // 词典只用于标注音标。只读取文件名的地区标记，不下载、返回或缓存词典录音。
@@ -88,6 +113,7 @@ export function phoneticForAccent(phonetics,accent,entryText='') {
 const MAX_CLIPS=16;
 const START_MS=1250;
 const RETRY_MS=12000;
+const PHRASE_RETRY_MS=300000;
 
 export function createPronunciationPlayer({view,notify}) {
     const clips=new Map(), failed=new Map();
@@ -107,16 +133,20 @@ export function createPronunciationPlayer({view,notify}) {
             clip.audio.load();
         } catch { /* 设备不可用时仍然释放引用。 */ }
     }
-    function rejectClip(clip) {
+    function rejectClip(clip,timeout=false) {
         if (clips.get(clip.url)!==clip) return;
-        failed.set(clip.url,now());
-        if (failed.size>MAX_CLIPS) failed.delete(failed.keys().next().value);
+        // 不把网络慢当成长期缺音。口音已包含在 URL 中，清理身份缓存时一同失效。
+        const split=clip.canSplit && !timeout;
+        failed.set(clip.url,{until:now()+(split?PHRASE_RETRY_MS:RETRY_MS),split});
+        if (failed.size>MAX_CLIPS*3) failed.delete(failed.keys().next().value);
         release(clip);
     }
-    function getClip(url,retry) {
+    function getClip(part,retry,reuse) {
+        const url=part?.url;
         if (!url) return null;
-        if (failed.has(url)) {
-            if (!retry && now()-failed.get(url)<RETRY_MS) return null;
+        const miss=failed.get(url);
+        if (miss) {
+            if (now()<miss.until && (!retry || (miss.split && part.split?.length))) return null;
             failed.delete(url);
         }
         let clip=clips.get(url);
@@ -130,8 +160,8 @@ export function createPronunciationPlayer({view,notify}) {
             release(victim);
         }
         try {
-            const audio=new view.Audio();
-            clip={audio,url};
+            const audio=reuse ?? new view.Audio();
+            clip={audio,url,canSplit:!!part.split?.length};
             clips.set(url,clip);
             audio.onerror=()=>rejectClip(clip);
             audio.preload='auto';
@@ -144,6 +174,14 @@ export function createPronunciationPlayer({view,notify}) {
         return clips.get(url)===clip ? clip : null;
     }
 
+    function warm(part) {
+        if (part && !getClip(part,false) && part.split?.length) warm(part.split[0]);
+    }
+    function missingPart(part) {
+        const miss=failed.get(part.url);
+        if (!miss || now()>=miss.until) return false;
+        return part.split?.length?part.split.some(missingPart):true;
+    }
     function preload(words,source,accent='us') {
         if (source!=='youdao') return;
         const seen=new Set();
@@ -151,7 +189,7 @@ export function createPronunciationPlayer({view,notify}) {
             const word=spokenHeadword(raw);
             if (!word || seen.has(word)) continue;
             seen.add(word);
-            getClip(youdaoParts(word,accent)[0],false);
+            warm(youdaoParts(word,accent)[0]);
             if (seen.size===3) break;
         }
     }
@@ -239,23 +277,39 @@ export function createPronunciationPlayer({view,notify}) {
             try { view.speechSynthesis.speak(speech); }
             catch { if (active(id)) stalled(); }
         }
-        // 有道只在起播前允许回退。分段发音中断时不能切到另一种声音重复读题。
-        function play([url,...remaining]) {
+        // 整题还没发声才允许改用浏览器。分段中断时不能从头叠读或跳过缺失的词。
+        function play([part,...remaining],deadline=now()+START_MS,previous=null,reuse=null) {
             const id=++attempt;
-            const clip=getClip(url,manual);
-            if (!clip) return job.started?stalled():systemVoice();
+            const fallback=()=>{
+                if (view.document?.hidden) return stalled();
+                if (part?.split?.length && now()<deadline) {
+                    // 同一段的组合和单词共用等待预算，避免慢网下每一层都等一次超时。
+                    return play([...part.split,...remaining],deadline,previous);
+                }
+                return job.started?stalled():systemVoice();
+            };
+            const clip=getClip(part,manual,reuse);
+            if (!clip) return fallback();
             job.clip=clip;
             const {audio}=clip;
-            const failedPlay=error=>{
-                if (!active(id)) return;
-                if (error?.name==='NotAllowedError') return blocked();
-                job.clip=null;
-                rejectClip(clip);
-                // 媒体错误和 play() 拒绝可能同时到达，仅当前尝试可以切到浏览器。
-                if (job.started) return stalled();
-                systemVoice();
-            };
             let segmentStarted=false;
+            const failedPlay=(error,timeout=false)=>{
+                if (!active(id)) return;
+                if (error?.name==='NotAllowedError') {
+                    // 部分移动浏览器只允许刚刚播放过的元素继续播。沿用它换源一次。
+                    if (!previous || segmentStarted || reuse || previous===clip || view.document?.hidden) return blocked();
+                    release(clip);
+                    release(previous);
+                    job.clip=null;
+                    return play([part,...remaining],deadline,null,previous.audio);
+                }
+                job.clip=null;
+                rejectClip(clip,timeout);
+                // 媒体错误和 play() 拒绝可能同时到达。换段会使前一段的回调立即失效。
+                if (segmentStarted) return stalled();
+                previous ??= clip;
+                fallback();
+            };
             const playing=()=>{
                 if (!active(id) || segmentStarted) return;
                 segmentStarted=true;
@@ -275,18 +329,23 @@ export function createPronunciationPlayer({view,notify}) {
                 rewind(audio);
                 audio.onerror=()=>rejectClip(clip);
                 job.clip=null;
-                play(remaining);
+                play(remaining,now()+START_MS,clip);
             };
-            if (remaining.length) getClip(remaining[0],false);
-            later(START_MS,failedPlay);
+            if (remaining.length) warm(remaining[0]);
+            const budget=Math.max(0,deadline-now());
+            later(part.split?.length?Math.ceil(budget*0.6):budget,()=>failedPlay(null,true));
             try {
                 audio.playbackRate=speed;
                 audio.play()?.then(playing,failedPlay);
             }
             catch (error) { failedPlay(error); }
         }
-        if (sources.includes('youdao')) play(youdaoParts(word,accent));
-        else systemVoice();
+        if (!sources.includes('youdao')) return systemVoice();
+        const plan=youdaoParts(word,accent);
+        // 某个单词也缺音时，下一遍从头用获准的浏览器语音，避免每次都只听到前半句。
+        if (browser && view.speechSynthesis?.speak && view.SpeechSynthesisUtterance &&
+            plan.some(part=>part.split?.length) && plan.some(missingPart)) return systemVoice();
+        play(plan);
     }
     return {preload,speak,stop,clear};
 }
