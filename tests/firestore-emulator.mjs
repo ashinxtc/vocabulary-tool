@@ -594,6 +594,8 @@ try {
     run('switchHubSegment("wrong");setWrongArchive(false)');
     await el('confirm-wrong-archive').onclick({currentTarget:el('confirm-wrong-archive')});
     await until('currentWrongSessions().length===0 && activeProfile()?.wrongArchivedAt');
+    assert.match(el('message-dialog-text').textContent,/错题已归档，练习记录已保留/);
+    el('message-dialog-close-button').click();
     assert.equal(run('analyzeLearningData().totalWords'),1);
     await run("words=[{english:'cat',chinese:'猫'}];launchHubExercise('library','spelling')");
     await run("englishInput.value='wrong';checkAnswer()");
@@ -609,6 +611,8 @@ try {
     run('setWrongArchive(true)');
     await el('confirm-wrong-archive').onclick({currentTarget:el('confirm-wrong-archive')});
     await until('currentWrongSessions().length===2');
+    assert.match(el('message-dialog-text').textContent,/错题已恢复，练习记录已保留/);
+    el('message-dialog-close-button').click();
     assert.deepEqual((await sourceDoc.get()).data(),original);
     assert.deepEqual((await records.doc('old').get()).data(),{...original,profileId:'student'});
     console.log('PASS 页面与模拟器联测，旧记录合并两次仅一份，归档后新增错题可见，恢复后逐字段核对原始记录');
@@ -670,7 +674,7 @@ try {
     await shadow.run("connectSpace('legacyCopy',{merge:true})");
     assert.equal(shadow.run('syncCode'),'legacyCopy');
     assert.deepEqual((await destination.get()).docs.map(d=>[d.id,d.data()]),beforeCold);
-    shadow.run('detachSyncListeners();leaderboardUnsubscribe?.();clearTimeout(saveSettingsDebounce)');
+    shadow.run('detachSyncListeners();leaderboardUnsubscribe?.()');
     console.log('PASS 仅缓存档案时合并不切空间、不报成功，恢复联网后重试逐条一致');
 
     const longWords=Array.from({length:2000},(_,i)=>({english:'term'+String(i).padStart(4,'0'),chinese:'这是一个用于英语词汇释义长度测试的示例。'.repeat(2)+i}));
@@ -807,10 +811,10 @@ try {
     assert.equal(attempt,3);
     assert.deepEqual(await scan(remotePath),expectedRows);
     assert.deepEqual(await scan(localPath),expectedRows);
-    interrupted.run('detachSyncListeners();leaderboardUnsubscribe?.();clearTimeout(saveSettingsDebounce)');
+    interrupted.run('detachSyncListeners();leaderboardUnsubscribe?.()');
     console.log('PASS 401 场迁移第二批中断后只补缺少的一场，源和目标逐 ID 逐字段一致');
   } finally {
-    run('detachSyncListeners();leaderboardUnsubscribe?.();clearTimeout(saveSettingsDebounce)');
+    run('detachSyncListeners();leaderboardUnsubscribe?.()');
     for (const close of cleanups) close();
   }
   // 使用第二个管理端连接，不共享进程内的写入队列，独立验证数据库事务。

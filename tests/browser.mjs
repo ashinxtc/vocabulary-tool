@@ -75,6 +75,15 @@ try {
     for(const n of ['firebase-app','firebase-auth','firebase-firestore'])
         routes.set('/'+n+'.js',['text/javascript',sdk(n)]);
     for(const n of ['learning-data.mjs','practice-store.mjs','practice-history.mjs','practice-input.mjs','library-picker.mjs','vocabulary-import.mjs','office-input.mjs','vendor/jszip-3.10.1.min.js'])routes.set('/'+n,['text/javascript',read(n)]);
+    // 只替换有道地址，用短静音样本验证浏览器播放、重听和预加载，不向外发送测试词。
+    const player=read('pronunciation.mjs').replace('https://dict.youdao.com/dictvoice?', '/audio/youdao?');
+    assert(!player.includes('https://dict.youdao.com/'));
+    routes.set('/pronunciation.mjs',['text/javascript',player]);
+    const wav=Buffer.alloc(4044);
+    wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);
+    wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);
+    wav.writeUInt32LE(8000,24);wav.writeUInt32LE(16000,28);wav.writeUInt16LE(2,32);
+    wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(wav.length-44,40);
     const appHost=await listen(async(req,res)=>{
         try {
             const path=new URL(req.url,'http://'+host).pathname;
@@ -84,6 +93,7 @@ try {
                 res.setHeader('Cache-Control','no-store');
                 return res.end(asset[1]);
             }
+            if(path==='/audio/youdao')return res.writeHead(200,{'Content-Type':'audio/wav','Cache-Control':'no-store','Content-Length':wav.length}).end(wav);
             if(path.startsWith('/dictionary/'))return res.end('[]');
             if (path!=='/api' || req.method!=='POST')return res.writeHead(404).end();
             let body='';

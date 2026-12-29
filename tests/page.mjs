@@ -9,6 +9,7 @@ import {mountLibraryPicker} from '../library-picker.mjs';
 import * as importData from '../vocabulary-import.mjs';
 import {readOfficeText,worksheetDocx} from '../office-input.mjs';
 import * as inputs from '../practice-input.mjs';
+import * as voices from '../pronunciation.mjs';
 
 export const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 export const main=html.split('<script type="module">')[1].split('</script>')[0];
@@ -33,7 +34,7 @@ export function app(t, savedCode=null, overrides={}) {
     const noop=()=>{};
     const network=async () => {throw Error('unexpected external call')};
     const fire={
-        ...learning,...practiceStore,createPracticeHistory,...inputs,...importData,readOfficeText,worksheetDocx,mountLibraryPicker,db:null,initializeApp:()=>({}),initializeFirestore:()=>({}),getAuth:()=>({currentUser:{getIdToken:async()=>'mock'}}),
+        ...learning,...practiceStore,createPracticeHistory,...inputs,...voices,...importData,readOfficeText,worksheetDocx,mountLibraryPicker,db:null,initializeApp:()=>({}),initializeFirestore:()=>({}),getAuth:()=>({currentUser:{getIdToken:async()=>'mock'}}),
         persistentLocalCache:noop,persistentMultipleTabManager:noop,onAuthStateChanged:(_,cb)=>events.push(cb),
         onSnapshot:(path,...args)=>{
             const cb=typeof args[0]==='function'?args[0]:args[1];
@@ -74,7 +75,9 @@ export function app(t, savedCode=null, overrides={}) {
         },
         fetch:network
     };
-    win.HTMLMediaElement.prototype.play=async()=>{};
+    // 普通用例模拟前台和成功播放。故障用例独立控制可见性、播完与错误事件。
+    Object.defineProperty(document,'hidden',{value:false,configurable:true});
+    win.HTMLMediaElement.prototype.play=async function(){this.onplaying?.();this.onended?.()};
     win.HTMLMediaElement.prototype.pause=noop;
     win.HTMLMediaElement.prototype.load=noop;
     win.localStorage.setItem('soundEffectsEnabled','false');

@@ -508,7 +508,7 @@
         #leave-status { margin:0 0 14px; font-size:15px; line-height:1.6; }
         #quiz-leave button { width:100%; margin:6px 0; padding:12px; font-size:15px; }
         #leave-finish { color:var(--color-text); background:transparent; border:none; box-shadow:none; text-decoration:underline; }
-        #leave-keep[hidden] { display:none; }
+        #quiz-leave button[hidden] { display:none; }
 
         #message-dialog {
             position: fixed;
@@ -1157,6 +1157,32 @@
             letter-spacing: -0.01em;
             word-break: break-word;
         }
+        #flashcard-content { width: 100%; min-width: 0; }
+        #flashcard-self-check:not([hidden]) {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: center;
+            gap: 8px;
+            margin: -10px 0 18px;
+        }
+        #flashcard-self-check[hidden], #flashcard-stop-listening[hidden] { display: none; }
+        #flashcard-pronunciation-feedback {
+            margin: 0;
+            max-width: 100%;
+            font-weight: 600;
+            color: var(--color-text);
+            animation: none;
+            border-radius: var(--radius-md);
+            overflow-wrap: anywhere;
+        }
+        #flashcard-stop-listening {
+            width: auto;
+            min-height: 44px;
+            margin: 0;
+            padding: 8px 14px;
+            font-size: 14px;
+        }
         .flashcard-meta-row {
             display: flex;
             justify-content: center;
@@ -1246,6 +1272,22 @@
         }
         /* 原生输入控件留在词卡内接收实体键盘和移动输入法，字母只有一份可见的题面。 */
         .quiz-entry { display: contents; }
+        #dictation-help:not([hidden]) {
+            display: flex; flex-wrap: wrap; gap: 10px; justify-content: center;
+            margin: 0 auto 18px; padding: 14px 12px; border: 1px solid var(--color-primary-muted);
+            border-radius: 12px; font-size: 14px; line-height: 1.6; text-align: center;
+        }
+        #dictation-help p { flex-basis: 100%; margin: 0; color: var(--color-text); font-size: inherit; }
+        #dictation-help button { width: auto; padding: 10px 14px; font-size: 14px; margin: 0; }
+        #dictation-help [hidden], #dictation-help[hidden], #dictation-help:not([hidden]) + #feedback:empty,
+        #dictation-help:not([hidden]) ~ .button-group .typing-controls { display: none; }
+        @media (max-width: 540px) {
+            #dictation-help button { flex: 1 1 45%; padding: 10px 2px; font-size: 13px; }
+            #quiz-section:not(.inline-typing) .quiz-header { flex-wrap: wrap; gap: 8px; padding-top: 14px; }
+            #quiz-section:not(.inline-typing) .quiz-header-right { flex-wrap: wrap; justify-content: space-between; }
+            #quiz-section:has(#dictation-prompt-card) #chinese-prompt { margin: 14px 0; padding: 10px; }
+            #quiz-section #dictation-prompt-card { padding: 12px 10px; margin: 0 auto; }
+        }
         .inline-typing {
             --typed: #11745c;
             --pending: #73695f;
@@ -1527,6 +1569,7 @@
             border-radius: var(--radius-md);
             transition: background var(--transition);
         }
+        #mc-audio-notice { margin-top: 12px; font-size: 15px; line-height: 1.5; color: var(--color-text); }
         #mc-quiz-prompt button:hover { background: rgba(255, 107, 74, 0.1); }
         #mc-options-container {
             display: grid;
@@ -2060,6 +2103,7 @@
         #settings-modal .modal-content {
             max-width: 520px;
         }
+        #settings-modal .settings-content { padding: 24px 28px 28px; }
         #settings-modal .settings-group {
             margin-bottom: 22px;
         }
@@ -2094,6 +2138,58 @@
             accent-color: var(--color-primary);
             cursor: pointer;
             flex-shrink: 0;
+        }
+        #settings-modal .voice-controls {
+            display: grid;
+            gap: 10px;
+            background: var(--color-surface-soft);
+            padding: 14px;
+            margin: 6px 0;
+            border-radius: var(--radius-md);
+        }
+        .voice-controls fieldset { display: flex; gap: 5px; min-width: 0; padding: 0; margin: 0; border: 0; }
+        .voice-controls legend { padding: 0; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+        .voice-controls label { position: relative; flex: 1; cursor: pointer; margin: 0; }
+        .voice-controls input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+        .voice-controls label span {
+            display: block;
+            text-align: center;
+            padding: 8px 0;
+            font-size: 14px;
+            border: 1px solid var(--color-border);
+            background: var(--color-surface);
+            border-radius: var(--radius-sm);
+            color: var(--color-text);
+        }
+        .voice-controls input:checked + span { border-color: var(--color-primary); box-shadow: inset 0 0 0 1px var(--color-primary); background: var(--color-primary-soft); font-weight: 700; }
+        .voice-controls input:focus-visible + span { outline: 2px solid var(--color-secondary); outline-offset: 2px; }
+        .voice-audition { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+        #voice-preview { width: auto; min-height: 38px; padding: 8px 12px; margin: 0; font-size: 14px; }
+        #voice-preview { background: #17685e; color: #fff; }
+        [data-theme="dark"] #voice-preview { background: var(--color-secondary); color: var(--color-bg); }
+        #voice-preview:hover:not(:disabled) { filter: brightness(1.1); }
+        #voice-result { flex: 1 1 176px; font-size: 13px; color: var(--color-text); line-height: 1.5; overflow-wrap: anywhere; }
+        #voice-warning, #typing-voice-note { font-size: 13px; color: var(--color-text); line-height: 1.5; }
+        #voice-warning:empty { display: none; }
+        #settings-save-notice {
+            position: sticky; top: 0; z-index: 1; flex-shrink: 0;
+            padding: 8px 18px; font-size: 14px; background: var(--color-surface-soft);
+        }
+        #settings-gear-button.unsaved::after {
+            content: '!'; position: absolute; top: -7px; right: -6px;
+            width: 18px; line-height: 18px; border-radius: 50%; font-size: 14px;
+            background: var(--color-error); color: #201610; font-weight: bold;
+        }
+        #retry-settings { padding: 6px 12px; margin: 3px; font-size: inherit; }
+        #retry-settings[hidden] { display: none; }
+        .typing-preferences .typing-voice-fallback { grid-column: 1 / -1; }
+        @media (max-width: 440px) {
+            #settings-modal { padding: 12px; }
+            #settings-modal .settings-content { padding: 12px 16px 18px; }
+            #settings-modal .voice-controls { padding: 10px; }
+            #settings-modal .sync-input-row { flex-wrap: wrap; }
+            #settings-modal .sync-input-row input { min-width: 100%; }
+            #settings-modal .sync-input-row button { flex-grow: 1; }
         }
         #settings-modal .sync-status {
             display: inline-flex;
@@ -4296,7 +4392,16 @@
             100% { transform: scale(1); }
         }
         .dictation-card-info {
+            min-width: 0;
             text-align: left;
+        }
+        .dictation-format {
+            display: block;
+            margin-top: 5px;
+            color: var(--color-text);
+            font-size: 15px;
+            font-weight: 600;
+            overflow-wrap: anywhere;
         }
         .dictation-card-title {
             font-size: 17px;
@@ -6129,10 +6234,15 @@ shine#发光"></textarea>
                 <div id="flashcard-content">
                     <div id="flashcard-word" class="flashcard-word"></div>
                     <div class="flashcard-meta-row">
+                        <small id="flashcard-ipa-origin" hidden>原卡音标（口音未核实）</small>
                         <span id="flashcard-phonetic" class="flashcard-phonetic-badge" style="display: none;"></span>
                         <span id="flashcard-pos" class="flashcard-pos-badge" style="display: none;"></span>
                     </div>
                     <div id="flashcard-chinese" class="flashcard-chinese"></div>
+                    <div id="flashcard-self-check" hidden>
+                        <div id="flashcard-pronunciation-feedback" class="pronunciation-feedback" role="status" aria-live="polite" aria-atomic="true"></div>
+                        <button type="button" id="flashcard-stop-listening" class="secondary" hidden>停止监听</button>
+                    </div>
                     <div id="flashcard-example" class="flashcard-example">
                         <p class="eng"></p>
                         <p class="chn"></p>
@@ -6159,13 +6269,14 @@ shine#发光"></textarea>
                 <button id="mc-back-to-menu-button" class="secondary" style="width: auto; padding: 8px 12px; font-size: 14px;">返回主页</button>
             </div>
             <div id="mc-quiz-prompt">
-                <button id="mc-speak-button">
+                <button type="button" id="mc-speak-button" aria-label="播放或重听本题" aria-describedby="mc-audio-notice">
                     <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" fill="currentColor" class="bi bi-volume-up-fill" viewBox="0 0 16 16">
                       <path d="M11.536 14.01A8.473 8.473 0 0 0 14.026 8a8.473 8.473 0 0 0-2.49-6.01l-.708.707A7.476 7.476 0 0 1 13.025 8c0 2.071-.84 3.946-2.197 5.303l.708.707z"/>
                       <path d="M10.121 12.596A6.48 6.48 0 0 0 12.025 8a6.48 6.48 0 0 0-1.904-4.596l-.707.707A5.482 5.482 0 0 1 11.025 8a5.482 5.482 0 0 1-1.61 3.89l.706.706z"/>
                       <path d="M8.707 11.182A4.486 4.486 0 0 0 10.025 8a4.486 4.486 0 0 0-1.318-3.182L8 5.525A3.489 3.489 0 0 1 9.025 8 3.49 3.49 0 0 1 8 10.475l.707.707zM6.717 3.55A.5.5 0 0 1 7 4v8a.5.5 0 0 1-.812.39L3.825 10.5H1.5A.5.5 0 0 1 1 10V6a.5.5 0 0 1 .5-.5h2.325l2.363-1.89a.5.5 0 0 1 .529-.06z"/>
                     </svg>
                 </button>
+                <div id="mc-audio-notice" role="status"></div>
             </div>
             <div id="mc-options-container"></div>
             <div id="mc-feedback"></div>
@@ -6268,11 +6379,19 @@ shine#发光"></textarea>
                         <option value="default">跟随主页</option><option value="each">每遍朗读</option>
                         <option value="first">每词首遍</option><option value="manual">手动朗读</option>
                     </select></label>
+                    <label>发音口音<select id="typing-accent">
+                        <option value="us">美式</option><option value="uk">英式</option>
+                    </select></label>
+                    <label>朗读语速<select id="typing-rate">
+                        <option value="0.8">0.8×</option><option value="1">1.0×</option><option value="1.2">1.2×</option>
+                    </select></label>
                     <label><input type="checkbox" id="typing-meaning">中文释义</label>
                     <label><input type="checkbox" id="typing-phonetic">音标</label>
                     <label><input type="checkbox" id="typing-sounds">跟打音效</label>
                     <label><input type="checkbox" id="typing-example">显示例句</label>
+                    <label class="typing-voice-fallback"><input type="checkbox" id="typing-browser">跟打时允许浏览器备用朗读</label>
                 </div>
+                <p id="typing-voice-note">口音和语速也用于其他练习。</p>
                 <p id="typing-example-note"></p>
                 <p id="typing-pref-notice" role="status"></p>
                 <dl class="typing-keys">
@@ -6289,6 +6408,13 @@ shine#发光"></textarea>
             <div class="quiz-entry">
                 <div id="chinese-prompt" class="chinese-prompt"></div>
                 <input type="text" id="english-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+            </div>
+            <div id="dictation-help" hidden>
+                <p id="dictation-notice" role="status"></p>
+                <button type="button" id="dictation-retry">重试发音</button>
+                <button type="button" id="dictation-youdao" class="secondary">本次用有道</button>
+                <button type="button" id="dictation-browser" class="secondary" title="仅允许浏览器朗读这一次">本次用浏览器</button>
+                <button type="button" id="dictation-spell" class="secondary">改看中文拼写</button>
             </div>
             <div id="feedback"></div>
             <div id="correction-guide-container" style="display: none;"></div>
@@ -6355,7 +6481,7 @@ shine#发光"></textarea>
     </div>
 
     <dialog id="quiz-leave" aria-labelledby="leave-title" aria-describedby="leave-status">
-        <h2 id="leave-title">保留本次练习进度？</h2>
+        <h2 id="leave-title" tabindex="-1">保留本次练习进度？</h2>
         <p id="leave-status" role="status"></p>
         <button type="button" id="leave-keep" autofocus>保留进度，返回主页</button>
         <button type="button" id="leave-continue" class="secondary">继续练习</button>
@@ -6446,7 +6572,11 @@ shine#发光"></textarea>
                 <h2><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: -3px;"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg> 设置</h2>
                 <button class="modal-close-button" id="settings-close-button">&times;</button>
             </div>
-            <div style="padding: 24px 28px 28px;">
+            <div id="settings-save-notice" hidden>
+                <span role="status"></span>
+                <button type="button" id="retry-settings" hidden>重试保存</button>
+            </div>
+            <div class="settings-content">
                 <!-- 同步码 -->
                 <div class="settings-group">
                     <div class="settings-group-title">云同步</div>
@@ -6501,21 +6631,44 @@ shine#发光"></textarea>
                         <div><label for="listening-dictation-default-checkbox" class="settings-row-label">默认开启听音盲默</label><div class="settings-row-desc">练习时默认隐藏中文释义，仅凭朗读听写单词（校内标准盲默）</div></div>
                         <input type="checkbox" class="settings-checkbox" id="listening-dictation-default-checkbox">
                     </div>
-                    <div class="settings-row">
-                        <div><label for="google-tts-checkbox" class="settings-row-label">Free Dictionary 发音</label><div class="settings-row-desc">使用在线词典真人发音</div></div>
-                        <input type="checkbox" class="settings-checkbox" id="google-tts-checkbox">
+                    <div class="voice-controls">
+                        <fieldset>
+                            <legend>发音口音</legend>
+                            <label><input type="radio" name="voice-accent" value="us" id="voice-us" checked><span>美式</span></label>
+                            <label><input type="radio" name="voice-accent" value="uk" id="voice-uk"><span>英式</span></label>
+                        </fieldset>
+                        <fieldset>
+                            <legend>朗读语速</legend>
+                            <label><input type="radio" name="voice-rate" value="0.8"><span>0.8×</span></label>
+                            <label><input type="radio" name="voice-rate" value="1" checked><span>1.0×</span></label>
+                            <label><input type="radio" name="voice-rate" value="1.2"><span>1.2×</span></label>
+                        </fieldset>
+                        <div class="voice-audition">
+                            <button type="button" id="voice-preview" class="secondary">试听 water</button>
+                            <span id="voice-result" role="status">试听后显示音源和起播时间</span>
+                        </div>
+                        <div class="settings-row-desc">口音、语速和音源只保存在本机。自动朗读在未连接时保存在本机，连接后使用共享设置。</div>
+                        <div id="voice-warning" role="status"></div>
                     </div>
                     <div class="settings-row">
-                        <div><label for="merriam-webster-tts-checkbox" class="settings-row-label">Merriam-Webster 发音</label><div class="settings-row-desc">使用韦氏词典发音</div></div>
-                        <input type="checkbox" class="settings-checkbox" id="merriam-webster-tts-checkbox">
+                        <div><label for="youdao-voice-checkbox" class="settings-row-label">有道词典发音</label><div class="settings-row-desc">优先使用，自动朗读时会预取后续最多 3 个不同词</div></div>
+                        <input type="checkbox" class="settings-checkbox" id="youdao-voice-checkbox" checked>
+                    </div>
+                    <div class="settings-row">
+                        <div><label for="browser-voice-checkbox" class="settings-row-label">允许浏览器朗读</label><div class="settings-row-desc">有道关闭或未能起播时使用，听写时建议保留</div></div>
+                        <input type="checkbox" class="settings-checkbox" id="browser-voice-checkbox" checked>
                     </div>
                     <div class="settings-row">
                         <div><label for="show-example-sentence-checkbox" class="settings-row-label">显示例句</label><div class="settings-row-desc">检查答案后显示英文例句</div></div>
                         <input type="checkbox" class="settings-checkbox" id="show-example-sentence-checkbox">
                     </div>
                     <div class="settings-row">
-                        <div><label for="pronunciation-check-checkbox" class="settings-row-label">发音自检</label><div class="settings-row-desc">朗读后自动开麦克风检查发音（需要麦克风权限和网络）</div></div>
-                        <input type="checkbox" class="settings-checkbox" id="pronunciation-check-checkbox">
+                        <div>
+                            <label for="pronunciation-check-checkbox" class="settings-row-label">发音自检</label>
+                            <div id="pronunciation-check-desc" class="settings-row-desc">朗读后自动使用麦克风检查发音，需要权限和网络。仅当前页面和档案有效，刷新或切换后需重新开启。</div>
+                            <div id="pronunciation-check-status" class="settings-row-desc" role="status"></div>
+                        </div>
+                        <input type="checkbox" class="settings-checkbox" id="pronunciation-check-checkbox" aria-describedby="pronunciation-check-desc pronunciation-check-status">
                     </div>
                     <div class="settings-row">
                         <div><label for="sound-effects-checkbox" class="settings-row-label">互动音效与连击声</label><div class="settings-row-desc">答对欢快音效、连击升级音效及答题音效反馈</div></div>
@@ -6759,6 +6912,7 @@ shine#发光"></textarea>
         import {readOfficeText,worksheetDocx} from './office-input.mjs?v=quiz7';
         import {uniqueVocabulary,completeMeanings,missingNotice,sourceGroups,resolveGroups,prepareOptions,checkedSentences} from './vocabulary-import.mjs?v=quiz7';
         import {mountLibraryPicker} from './library-picker.mjs?v=quiz7';
+        import {createPronunciationPlayer,spokenHeadword,dictationFormatHint,phoneticForAccent,speechLocale,voiceRate} from './pronunciation.mjs?v=quiz7';
         import {normalizeWordText,learningWordKey,learningQuestionKey,spellingGroup,uniqueSpellingQuestions,validAnswerList,practiceEnglish,practiceQuestion,questionMeaning,typingProgress,typingSyllableStarts,typingMask,typingCounters,countTyping,typingMetrics,typingAccuracyText,typingFollowupWords,uniqueTypingWords,typingMistakes,typingDrill,parseVocabularyText,unsupportedFileReason,prepareWorksheet,gradeWorksheet} from './practice-input.mjs?v=quiz7';
 
         // 用于答案比较：在归一化基础上再转小写（宽松匹配）
@@ -6780,81 +6934,156 @@ shine#发光"></textarea>
 
         // 发音自检：Web Speech API
         let speechRecognition = null;
+        let lastRecognition = null;
+        let pageSuspended=false;
+        const inBackground=()=>pageSuspended || document.hidden;
         let isListeningForPronunciation = false;
+        let pendingCardCheck = null;          // 发音已结束，等同一张卡片显示
+        let pronunciationAttempt = null;     // 只存于内存，每次重听或换题即失效
+        let pronunciationConsent = 0;        // 关闭后再开启，不接续此前尚未播完的自检请求
         let pronunciationTarget = '';
         let pronunciationResult = null;        // 最近一次识别结果（JS 状态，不从 DOM 反查）
-        let pronunciationDisabled = false;     // 权限被拒/多次失败后本会话禁用
+        let pronunciationDisabled = false;     // 权限或服务不可用时，等待用户在设置中主动重试
         let pronunciationListenTimer = null;   // 监听超时定时器（新监听前先清除）
         let pronunciationCheckEnabled = false; // 独立开关（设置中控制，默认关）
         let pronunciationHideWord = false;     // 本轮监听是否隐藏识别出的单词（拼写练习防剧透）
 
         const initSpeechRecognition = () => {
+            speechRecognition=null;
             const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
             if (!SpeechRecognition) return false;
-            speechRecognition = new SpeechRecognition();
-            speechRecognition.lang = 'en-US';
-            speechRecognition.continuous = false;
-            speechRecognition.interimResults = false;
-            speechRecognition.maxAlternatives = 3;
-            speechRecognition.onresult = (event) => {
-                const results = Array.from(event.results[0]);
-                const transcripts = results.map(r => r.transcript.toLowerCase().trim());
-                const bestMatch = transcripts[0];
-                const confidence = results[0].confidence || 0;
-                handlePronunciationResult(bestMatch, confidence, transcripts);
-            };
-            speechRecognition.onerror = (event) => {
-                isListeningForPronunciation = false;
-                if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-                    // 权限被拒/服务不可用（如国内无法连接识别服务）：本会话禁用，不再重试
-                    pronunciationDisabled = true;
-                    updatePronunciationUI('hidden');
-                } else if (event.error === 'no-speech') {
-                    updatePronunciationUI('nospeech');
-                } else {
-                    updatePronunciationUI('hidden');
-                }
-            };
-            speechRecognition.onend = () => { isListeningForPronunciation = false; };
-            return true;
-        };
-
-        // hideWord=true 时（拼写练习）不显示识别出的单词，防止剧透答案
-        const startListeningForWord = (word, hideWord = false) => {
-            if (!speechRecognition || pronunciationDisabled || !pronunciationCheckEnabled) return;
-            if (isListeningForPronunciation) return;
-            pronunciationTarget = (word || '').toLowerCase().trim();
-            if (!pronunciationTarget) return;
-            pronunciationHideWord = hideWord;
-            pronunciationResult = null;
-            if (pronunciationListenTimer) { clearTimeout(pronunciationListenTimer); pronunciationListenTimer = null; }
+            // 每次使用独立的识别对象，旧回调不能把上一题的结果交给新题。
             try {
-                speechRecognition.start();
-                isListeningForPronunciation = true;
-                updatePronunciationUI('listening');
-                pronunciationListenTimer = setTimeout(() => {
-                    if (isListeningForPronunciation) {
-                        try { speechRecognition.stop(); } catch (e) {}
-                        isListeningForPronunciation = false;
-                    }
-                    pronunciationListenTimer = null;
-                }, 7000);
-            } catch(e) { isListeningForPronunciation = false; }
+                const mic=new SpeechRecognition();
+                mic.continuous=false;
+                mic.interimResults=false;
+                mic.maxAlternatives=3;
+                speechRecognition=mic;
+                return true;
+            } catch { return false; }
         };
 
+        // 原生识别正常结束后保留本遍结果，换题、重听、暂停等主动中止则全部作废。
+        const endListening = state => {
+            clearTimeout(pronunciationListenTimer);
+            pronunciationListenTimer=null;
+            isListeningForPronunciation=false;
+            updatePronunciationUI(pronunciationResult?'result':state,pronunciationResult);
+        };
+        function cancelRecognition(mic) {
+            if (!mic) return;
+            try {
+                if (typeof mic.abort==='function') mic.abort();
+                else mic.stop();
+            } catch { /* 浏览器可能已自行终止本次识别。 */ }
+        }
         const stopListeningForWord = () => {
-            if (pronunciationListenTimer) { clearTimeout(pronunciationListenTimer); pronunciationListenTimer = null; }
-            if (isListeningForPronunciation && speechRecognition) {
-                try { speechRecognition.stop(); } catch (e) {}
-                isListeningForPronunciation = false;
+            const mic=isListeningForPronunciation && speechRecognition;
+            pronunciationAttempt=pendingCardCheck=pronunciationResult=null;
+            pronunciationTarget='';
+            pronunciationHideWord=false;
+            endListening('hidden');
+            cancelRecognition(mic);
+        };
+        const startListeningForWord = attempt => {
+            if (!speechRecognition || pronunciationDisabled || !pronunciationCheckEnabled || attempt.consent!==pronunciationConsent ||
+                voicePaused() || isListeningForPronunciation || !attempt.current()) return;
+            const target=(attempt.word.english || '').toLowerCase().trim();
+            if (!target) return;
+            if (speechRecognition===lastRecognition && !initSpeechRecognition()) return recognitionUnavailable();
+            const recognition=speechRecognition;
+            if (!recognition) return;
+            lastRecognition=recognition;
+            pronunciationAttempt=attempt;
+            pronunciationTarget=target;
+            pronunciationHideWord=!attempt.card;
+            pronunciationResult=null;
+            // 每次朗读有独立的 attempt。即使连续练同一词，也不能复用上一遍的事件。
+            const active=()=>pronunciationAttempt===attempt && speechRecognition===recognition &&
+                isListeningForPronunciation && pronunciationCheckEnabled && !voicePaused() && attempt.current();
+            recognition.onresult = event => {
+                if (!active() || pronunciationResult) return;
+                handlePronunciationResult(Array.from(event.results?.[0] ?? []));
+            };
+            recognition.onerror = event => {
+                if (!active()) return;
+                if (event.error==='not-allowed' || event.error==='service-not-allowed') return recognitionUnavailable(event.error);
+                endListening(event.error==='no-speech'?'nospeech':'hidden');
+            };
+            recognition.onend = () => {
+                if (active()) endListening('nospeech');
+            };
+            try {
+                recognition.lang=speechLocale(voicePrefs.accent);
+                isListeningForPronunciation=true;
+                updatePronunciationUI('listening');
+                pronunciationListenTimer=setTimeout(()=>{
+                    if (pronunciationAttempt!==attempt || !isListeningForPronunciation) return;
+                    if (!active()) return stopListeningForWord();
+                    endListening('nospeech');
+                    cancelRecognition(recognition);
+                },7000);
+                recognition.start();
+            } catch (error) {
+                if (pronunciationAttempt===attempt) recognitionUnavailable(error?.name);
             }
         };
+        // 自检只能由当前页面上的用户主动开启。历史同步字段保留在云端，但不再作为麦克风许可。
+        function disablePronunciationCheck(reason='') {
+            ++pronunciationConsent;
+            pronunciationCheckEnabled=pronunciationCheckCheckbox.checked=false;
+            pronunciationDisabled=!!reason;
+            setRecognitionStatus(reason);
+            stopListeningForWord();
+            if (reason) showVoiceStatus(reason,'warn');
+        }
+        function setRecognitionStatus(reason) {
+            // 清理这条自检提示时，不覆盖切换音源等其他状态。
+            if (!reason && pronunciationCheckStatus.textContent && voiceStatusText.textContent===pronunciationCheckStatus.textContent) {
+                clearTimeout(voiceStatusHideTimer);
+                voiceStatusHideTimer=null;
+                voiceStatusBar.classList.remove('visible');
+                voiceStatusText.textContent='';
+            }
+            pronunciationCheckStatus.textContent=reason;
+        }
+        function recognitionUnavailable(error) {
+            let reason='语音识别无法启动，请检查浏览器设置后重新勾选。';
+            if (!window.SpeechRecognition && !window.webkitSpeechRecognition)
+                reason='浏览器不支持语音识别，请换用支持此功能的浏览器。';
+            else if (error==='not-allowed' || error==='NotAllowedError' || error==='SecurityError')
+                reason='麦克风权限被拒绝，请在浏览器中允许访问后，到设置重新勾选。';
+            else if (error==='service-not-allowed')
+                reason='语音识别服务被禁用，请允许该服务或更换浏览器后重新勾选。';
+            disablePronunciationCheck('发音自检已关闭。'+reason);
+        }
 
-        const handlePronunciationResult = (spoken, confidence, allTranscripts) => {
+        const handlePronunciationResult = alternatives => {
             const target = pronunciationTarget;
             if (!target) return;
-            const matched = allTranscripts.some(t => t === target) || spoken === target;
-            const similarity = levenshteinSimilarity(spoken, target);
+            const normalizeSlash=value=>/[/／]/.test(target)?
+                value.replace(/\s*(?:[/／]|\bslash\b)\s*/gi,'/'):value;
+            // 只给这一次自检增加播完的读法，题面和拼写判分仍使用原词。
+            const expected=new Set([normalizeSlash(target)]);
+            const reading=pronunciationAttempt?.reading;
+            if (reading) expected.add(normalizeSlash(reading.toLowerCase().trim()));
+            // 识别文本与置信度始终来自同一个候选。没有命中时，按首个有效结果给出反馈。
+            let first=null, hit=null;
+            for (const candidate of alternatives) {
+                if (typeof candidate?.transcript!=='string') continue;
+                const spoken=candidate.transcript.toLowerCase().trim();
+                if (!spoken) continue;
+                const result={spoken,confidence:Number.isFinite(candidate.confidence)?candidate.confidence:null};
+                first??=result;
+                if (expected.has(normalizeSlash(spoken))) {
+                    hit=result;
+                    break;
+                }
+            }
+            if (!first) return;
+            const {spoken,confidence}=hit ?? first;
+            const matched=!!hit;
+            const similarity=matched?1:Math.max(...Array.from(expected,value=>levenshteinSimilarity(normalizeSlash(spoken),value)));
             pronunciationResult = { spoken, matched, confidence, similarity, target };
             updatePronunciationUI('result', pronunciationResult);
             return pronunciationResult;
@@ -6884,12 +7113,24 @@ shine#发光"></textarea>
         const PRON_ICON_OK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#6BCB77" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>';
         const PRON_ICON_NO = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FF6B6B" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>';
 
-        const updatePronunciationUI = (state, result) => {
-            const el = document.getElementById('pronunciation-feedback');
-            if (!el) return;
-            if (state === 'listening') {
-                el.innerHTML = PRON_ICON_MIC + ' 正在听...';
-                el.className = 'pronunciation-feedback listening';
+        const updatePronunciationUI = (state, result, card=pronunciationAttempt?.card) => {
+            const panel=document.getElementById('flashcard-self-check');
+            const stop=document.getElementById('flashcard-stop-listening');
+            const quizBadge=document.getElementById('pronunciation-feedback');
+            const cardBadge=document.getElementById('flashcard-pronunciation-feedback');
+            panel.hidden=!card || state==='hidden';
+            stop.hidden=panel.hidden || !isListeningForPronunciation;
+            if (state==='hidden') {
+                for (const badge of [quizBadge,cardBadge]) {
+                    badge.style.display='none';
+                    badge.textContent='';
+                }
+                return;
+            }
+            const el=card?cardBadge:quizBadge;
+            if (state === 'listening' || state === 'stopped') {
+                el.innerHTML = PRON_ICON_MIC + (state==='stopped'?' 已停止监听':card?' 正在听，请跟读':' 正在听...');
+                el.className = state==='stopped'?'pronunciation-feedback':'pronunciation-feedback listening';
                 el.style.display = 'inline-flex';
             } else if (state === 'nospeech') {
                 el.innerHTML = PRON_ICON_MIC + ' 没听到朗读';
@@ -6945,9 +7186,7 @@ shine#发光"></textarea>
         let words = [], originalWords = [], wrongWordsCurrentSession = [], persistentWrongWords = []; 
         let currentWordIndex = 0, score = 0;
         let selectedFile = null;
-        let autoSpeakEnabled = true, googleTranslateTtsEnabled = false, merriamWebsterTtsEnabled = false, showExampleSentenceEnabled = false; 
-        let audioCache = new Map();
-        const audioPlayer = new Audio();
+        let autoSpeakEnabled = true, showExampleSentenceEnabled = false;
         let isAudioContextUnlocked = false;
         let audioContext;
         // 偏好读取失败使用默认值。同步码和选词等需要持久化的操作单独检查结果。
@@ -6984,13 +7223,13 @@ shine#发光"></textarea>
         const typingMeter = document.getElementById('typing-meter');
         const typingReveal = document.getElementById('typing-reveal');
         const typingUI = id => document.getElementById('typing-'+id);
-        const typingDefaults = {size:'normal',read:'default',focus:false,meaning:true,phonetic:true,example:true,sounds:null};
+        const typingDefaults = {size:'normal',read:'default',focus:false,meaning:true,phonetic:true,example:true,sounds:null,browser:true};
         const typingPrefs = {...typingDefaults};
         try {
             const saved=JSON.parse(readPreference('typingPreferences'));
             if (['normal','large','xl'].includes(saved?.size)) typingPrefs.size=saved.size;
             if (['default','each','first','manual'].includes(saved?.read)) typingPrefs.read=saved.read;
-            for (const key of ['focus','meaning','phonetic','example','sounds']) {
+            for (const key of ['focus','meaning','phonetic','example','sounds','browser']) {
                 if (typeof saved?.[key]==='boolean') typingPrefs[key]=saved[key];
             }
         } catch { /* 损坏的界面偏好不影响练习和草稿。 */ }
@@ -7017,6 +7256,8 @@ shine#发光"></textarea>
         // 错题即时跟拼与攻坚状态变量
         let isCorrectionTyping = false;
         let currentTargetCorrection = '';
+        let quizComposing=false, ignoreQuizEnter=false;
+        const composingQuizKey=event=>quizComposing || event.isComposing || event.keyCode===229;
 
         // 听音盲默模式（校内听写大考）状态变量
         let isListeningDictationMode = readPreference('listeningDictationDefault') === 'true';
@@ -7085,10 +7326,27 @@ shine#发光"></textarea>
         const fileUpload = document.getElementById('file-upload');
         const startButton = document.getElementById('start-button');
         const autoSpeakCheckbox = document.getElementById('auto-speak-checkbox'); 
-        const googleTtsCheckbox = document.getElementById('google-tts-checkbox');
-        const merriamWebsterTtsCheckbox = document.getElementById('merriam-webster-tts-checkbox');
+        const voicePrefs={accent:readPreference('voice.accent')==='uk'?'uk':'us',rate:voiceRate(readPreference('voice.rate'))};
+        const voicePreview=document.getElementById('voice-preview');
+        const voiceResult=document.getElementById('voice-result');
+        const voiceWarning=document.getElementById('voice-warning');
+        const youdaoCheckbox = document.getElementById('youdao-voice-checkbox');
+        const browserVoiceCheckbox = document.getElementById('browser-voice-checkbox');
+        youdaoCheckbox.checked=readPreference('voice.youdao')!=='false';
+        browserVoiceCheckbox.checked=readPreference('voice.browser')!=='false';
+        const localAutoSpeakKey=()=>'voice.local.autoSpeak:'+userId;
+        // 每次连接都等待当前空间的服务端快照。不能用本机、缓存或上一个空间的默认值决定自动播放。
+        let sharedSettingsReady=true, sharedSettingEdits={};
+        function restoreSpaceVoiceOptions() {
+            sharedSettingsReady=!syncCode;
+            const value=userId && !syncCode ? readPreference(localAutoSpeakKey()) : null;
+            autoSpeakCheckbox.checked=value==='true' || (value!=='false' && autoSpeakCheckbox.defaultChecked);
+            autoSpeakEnabled=autoSpeakCheckbox.checked;
+            syncVoiceControls();
+        }
         const showExampleSentenceCheckbox = document.getElementById('show-example-sentence-checkbox');
         const pronunciationCheckCheckbox = document.getElementById('pronunciation-check-checkbox');
+        const pronunciationCheckStatus = document.getElementById('pronunciation-check-status');
         const soundEffectsCheckbox = document.getElementById('sound-effects-checkbox');
         const newWordsRadio = document.getElementById('new-words-radio'); 
         const wrongWordsRadio = document.getElementById('wrong-words-radio'); 
@@ -7114,6 +7372,8 @@ shine#发光"></textarea>
         const inlineWrongWordsSelection = document.getElementById('inline-wrong-words-selection');
         const inlineWrongWordsSessionsList = document.getElementById('inline-wrong-words-sessions-list');
         const messageDialog = document.getElementById('message-dialog');
+        const messageOpen = () => messageDialog.style.display==='flex';
+        const voicePaused = () => inBackground() || messageOpen();
         const messageDialogText = document.getElementById('message-dialog-text');
         const messageDialogCloseButton = document.getElementById('message-dialog-close-button');
         const voiceStatusBar = document.getElementById('voice-status-bar');
@@ -7248,10 +7508,10 @@ shine#发光"></textarea>
             leaderboardUnsubscribe?.();
             leaderboardUnsubscribe=null;
             libraryAdmin=canInviteDevice=switchingSpace=false;
-            showPage('setup-section');
-            document.activeElement?.blur();
             keepInterruptedPractice();
             void closeDraft(takeDraft(),false);
+            showPage('setup-section');
+            document.activeElement?.blur();
             userId=null;
             syncCode='';
             practiceOwner=submittedSession=null;
@@ -7259,24 +7519,15 @@ shine#发光"></textarea>
             isSavingSession=false;
             setPracticeInert(false);
             ++cardRequest;
-            ++speakRequestId;
-            speakEndCallback=null;
-            if(currentUtterance)currentUtterance.onend=currentUtterance.onerror=null;
-            currentUtterance=null;
-            audioPlayer.onended=audioPlayer.onerror=null;
-            audioPlayer.pause();
-            audioPlayer.removeAttribute('src');
-            audioPlayer.load();
+            stopPronunciation(true);
             window.speechSynthesis?.cancel();
-            stopListeningForWord();
             if(speechRecognition)speechRecognition.onresult=speechRecognition.onerror=speechRecognition.onend=null;
-            speechRecognition=null;
-            pronunciationTarget='';
-            pronunciationResult=null;
+            speechRecognition=lastRecognition=null;
+            disablePronunciationCheck();
             clearTimeout(voiceStatusHideTimer);
             voiceStatusBar.classList.remove('visible');
             voiceStatusText.textContent='';
-            pendingWordMetadata.clear();
+            clearDictionary();
             sentencePositions.clear();
 
             closeUserDropdown();
@@ -7341,7 +7592,10 @@ shine#发光"></textarea>
                         catch { if(epoch===authEpoch && !userId)showMessage('匿名登录失败，暂时无法读写学习记录。请检查网络后重试。'); }
                         return;
                     }
-                    userId = user.uid;
+                    if (userId!==user.uid) {
+                        userId=user.uid;
+                        restoreSpaceVoiceOptions();
+                    }
                     setLibraryScope(readPreference('libraryScope:'+userId));
                     libraryAdmin = false;
                     try {
@@ -7489,16 +7743,20 @@ shine#发光"></textarea>
         const showMessage = (message, onOk = null) => {
             messageDialogText.innerHTML = message;
             messageDialog.style.display = 'flex';
+            // 弹窗打断本次朗读和自检，关闭后由用户选择重听，不撤销已经播完的题。
+            if (practiceOwner) stopPronunciation();
             
-            // If a callback is provided, use it. Otherwise, just hide.
+            pauseQuizForMessage();
             messageDialogCloseButton.onclick = () => {
-                if (onOk) {
-                    onOk();
-                }
-                messageDialog.style.display = 'none';
-                 // Reset to default behavior
-                messageDialogCloseButton.onclick = () => messageDialog.style.display = 'none';
+                dismissMessage();
+                if (onOk) onOk();
             };
+        };
+        const dismissMessage = () => {
+            messageDialog.style.display = 'none';
+            messageDialogCloseButton.onclick = null;
+            releaseQuizMessage(true);
+            pauseForChangedProfile();
         };
 
         // 语音状态条：窗口下方内联显示，不弹窗，自动消失
@@ -7711,6 +7969,7 @@ shine#发光"></textarea>
         // --- User Profile Management ---
         const applyProfile = (profile, remember = true) => {
             const changed = currentProfileId !== (profile?.id ?? null);
+            if (changed) {disablePronunciationCheck();stopPronunciation(true);clearDictionary();}
             currentProfileId = profile?.id ?? null;
             currentUserProfile = profile?.name ?? null;
             document.getElementById('profile-name-warning').hidden=!allUserProfiles.some(repeatedProfile);
@@ -7734,6 +7993,7 @@ shine#发光"></textarea>
                 if (document.getElementById('mastery-verify-modal')?.style.display === 'flex') closeMasteryVerifyGate();
             }
             if (practiceOwner && !ownProfile(practiceOwner)) practiceOwner.invalidated = true;
+            pauseForChangedProfile();
             updateContinuation();
             void restorePendingPractice();
             updateAllProfileDisplays();
@@ -7748,20 +8008,24 @@ shine#发光"></textarea>
             profileSpace = getUserDataPath();
             allUserProfiles = profilesInSpace;
             const profiles = visibleProfiles();
-            const id = preferredId || currentProfileId || readPreference('vocabProfile:' + getUserDataPath());
+            const remembered = readPreference('vocabProfile:' + profileSpace);
+            const id = preferredId || currentProfileId || remembered;
             const lastName = readPreference('currentUserProfile');
             // 旧偏好只保存了名称时，不替使用者挑选同名档案。
             const named=profiles.filter(p=>p.name===lastName);
-            applyProfile(profiles.find(p=>p.id===id) || (named.length===1?named[0]:profiles[0]));
+            const profile=profiles.find(p=>p.id===id) || (named.length===1?named[0]:profiles[0]);
+            // 刷新会让别的标签页再次收到名册。保留各页当前档案，不让后台通知改写另一页主动选择的有效编号。
+            const remember=!!preferredId || remembered===profile?.id || !profiles.some(p=>p.id===remembered);
+            applyProfile(profile,remember);
             if (settingsModal.style.display === 'flex') renderSettingsUserList();
         };
 
-        const initUserProfile = async (preferredId = null) => {
+        const initUserProfile = async (preferredId = null, deadline = null) => {
             if (!isAuthReady || !userId) return;
             const base = getUserDataPath();
             const generation = spaceGeneration;
             const previous=allUserProfiles;
-            const snapshot = await getDocs(collection(db, base + '/profiles'));
+            const snapshot = await readForPractice(()=>getDocs(collection(db,base+'/profiles')),deadline);
             if (generation!==spaceGeneration || base!==getUserDataPath())return;
             if(previous===allUserProfiles)applyProfiles(snapshot,preferredId);
             // 个人空间也可能由多个标签页使用。切换空间或身份时和共享监听一同撤销。
@@ -7802,7 +8066,6 @@ shine#发光"></textarea>
             if(!ref?.id || ref.name!==name)throw Error('未取得新档案回执，请先刷新核对。');
             if (generation!==spaceGeneration || base!==getUserDataPath()) return false;
             if(!await confirmProfileChange(ref.id,{name,archived:false,select:true}))return false;
-            debouncedSaveSettings();
             return true;
         };
 
@@ -7833,7 +8096,6 @@ shine#发光"></textarea>
                     const profile = visibleProfiles().find(p => p.id === item.dataset.id);
                     if (profile && profile.id !== currentProfileId) {
                         applyProfile(profile);
-                        debouncedSaveSettings();
                     }
                     closeUserDropdown();
                 });
@@ -7934,7 +8196,8 @@ shine#发光"></textarea>
             const profileText = activeProfile()?profileLabel(activeProfile()):'未选择';
             if (currentUserDisplay) currentUserDisplay.textContent = profileText;
             const practicing=practiceOwner && ownScope(practiceOwner) && practiceOwner.profileId!==currentProfileId;
-            persistentProfileDisplay.textContent=practicing?'本次记录仍归开练档案 '+practiceOwner.profileName:
+            persistentProfileDisplay.textContent=activeDraft?.profilePaused?'练习已暂停 · '+practiceOwner.profileName:
+                practicing?'本次记录仍归开练档案 '+practiceOwner.profileName:
                 '练习用户 '+profileText+(syncCode?' ☁':'');
 
             // 切换主面板 vs 欢迎面板
@@ -7988,9 +8251,13 @@ shine#发光"></textarea>
             updateAllProfileDisplays();
         };
 
-        const resetSpace = () => {
+        const resetSpace = (resume=false) => {
+            disablePronunciationCheck();
+            stopPronunciation(true);
+            clearDictionary();
             detachSyncListeners();
-            clearTimeout(saveSettingsDebounce);
+            resetSettingSave(resume);
+            restoreSpaceVoiceOptions();
             historyIndex=createPracticeHistory();
             allPracticeSessions=historyIndex.sessions;
             lastHistoryView=null;
@@ -8072,7 +8339,7 @@ shine#发光"></textarea>
                 syncCode = code;
                 canInviteDevice = result.canInvite === true;
                 welcomeSyncInput.value = '';
-                resetSpace();
+                resetSpace(resume);
                 syncUnsubscribe=cancelListeners;
                 prepared.activate();
                 useProfiles(roster);
@@ -8109,6 +8376,7 @@ shine#发光"></textarea>
 
         const leaveSharedSpace = async (revoked = false) => {
             const previousPath=getUserDataPath(), uid=userId;
+            const keepDraft=revoked && practiceOwner?.path===previousPath && preserveInterruptedDraft();
             syncCode = '';
             const cleared=forgetPreference('vocabSyncCode');
             resetSpace();
@@ -8122,7 +8390,7 @@ shine#发光"></textarea>
                     practiceOwner.accessLost=true;
                     showPage('setup-section');
                     stopListeningForWord();
-                    if(!submittedSession && !isKeepingQuizDraft()){
+                    if(!submittedSession && !keepDraft){
                         const answers=currentQuizDetails.mode==='sentence-blank'?sbQuizData:words;
                         await savePracticeSessionToFirestore(answers);
                     }
@@ -8132,7 +8400,8 @@ shine#发光"></textarea>
                 const pending=[...pendingPractice.values()].filter(j=>j.entry.owner.path===previousPath && j.entry.owner.userId===uid);
                 const note=pending.length?'未确认的练习仍归原空间，重新配对后可核对补存。'+
                     (pending.some(j=>!j.local)?'本机存储尚未确认，请勿关闭或刷新页面。':''):'';
-                showMessage('设备授权已撤销或失效，已切回本机。共享记录仍保留，重新连接需要配对。'+note+warning);
+                const progress=keepDraft?'未完成的练习仍归原空间，重新配对并切回原档案后请核对本机进度。':'';
+                showMessage('设备授权已撤销或失效，已切回本机。共享记录仍保留，重新连接需要配对。'+progress+note+warning);
             }
             try {
                 await initUserProfile();
@@ -8330,42 +8599,26 @@ shine#发光"></textarea>
                     snapshot => {if (isCurrent()) applyProfiles(snapshot);}, accessError
                 );
                 watch(
-                    doc(db,basePath + '/settings/preferences'),
+                    doc(db,basePath + '/settings/preferences'),{includeMetadataChanges:true},
                     docSnap => {
-                        if (isCurrent() && docSnap.exists()) {
-                            const data = docSnap.data();
-                            // 每台设备独立选择当前学习者，其他偏好仍实时共享。
-                            if (data.soundEffects !== undefined) {
-                                soundEffectsEnabled = data.soundEffects;
-                                rememberPreference('soundEffectsEnabled', String(soundEffectsEnabled));
-                                soundEffectsCheckbox.checked = soundEffectsEnabled;
-                            }
-                            if (data.autoSpeak !== undefined) {
-                                autoSpeakEnabled = data.autoSpeak;
-                                autoSpeakCheckbox.checked = autoSpeakEnabled;
-                            }
-                            if (data.googleTts !== undefined) {
-                                googleTranslateTtsEnabled = data.googleTts;
-                                googleTtsCheckbox.checked = googleTranslateTtsEnabled;
-                            }
-                            if (data.merriamWebsterTts !== undefined) {
-                                merriamWebsterTtsEnabled = data.merriamWebsterTts;
-                                merriamWebsterTtsCheckbox.checked = merriamWebsterTtsEnabled;
-                            }
-                            if (data.showExampleSentence !== undefined) {
-                                showExampleSentenceEnabled = data.showExampleSentence;
-                                showExampleSentenceCheckbox.checked = showExampleSentenceEnabled;
-                            }
-                            if (data.pronunciationCheck !== undefined) {
-                                pronunciationCheckEnabled = data.pronunciationCheck;
-                                pronunciationCheckCheckbox.checked = pronunciationCheckEnabled;
-                            }
-                            if (data.listeningDictationDefault !== undefined) {
-                                const val = !!data.listeningDictationDefault;
-                                rememberPreference('listeningDictationDefault', String(val));
-                                if (listeningDictationDefaultCheckbox) listeningDictationDefaultCheckbox.checked = val;
-                            }
+                        if (!isCurrent() || docSnap.metadata?.fromCache || docSnap.metadata?.hasPendingWrites) return;
+                        // 服务端确认无文档时使用默认值。读取失败或仅命中缓存时，仍可手动重听。
+                        sharedSettingsReady=true;
+                        const data=reconcileSettings(docSnap.exists()?docSnap.data():{});
+                        const received=field=>typeof data[field]==='boolean';
+                        if (received('autoSpeak')) autoSpeakEnabled=autoSpeakCheckbox.checked=data.autoSpeak;
+                        if (received('soundEffects')) {
+                            soundEffectsEnabled=soundEffectsCheckbox.checked=data.soundEffects;
+                            rememberPreference('soundEffectsEnabled',String(soundEffectsEnabled));
                         }
+                        if (received('showExampleSentence')) {
+                            showExampleSentenceEnabled=showExampleSentenceCheckbox.checked=data.showExampleSentence;
+                        }
+                        if (received('listeningDictationDefault')) {
+                            listeningDictationDefaultCheckbox.checked=data.listeningDictationDefault;
+                            rememberPreference('listeningDictationDefault',String(data.listeningDictationDefault));
+                        }
+                        syncVoiceControls();
                     },
                     accessError
                 );
@@ -8376,30 +8629,102 @@ shine#发光"></textarea>
             }
         };
 
-        let saveSettingsDebounce = null;
-        const debouncedSaveSettings = () => {
-            if (saveSettingsDebounce) clearTimeout(saveSettingsDebounce);
-            saveSettingsDebounce = setTimeout(() => saveSettingsToFirestore(), 500);
-        };
-
-        const saveSettingsToFirestore = async () => {
-            if (!syncCode || !isAuthReady || switchingSpace || !activeProfile()) return;
+        // 共享偏好独立于练习草稿。只在此标签页暂存未确认的开关，不含音频、识别结果或麦克风授权。
+        const preferenceBuffer='vocab.pendingSettings.v1';
+        const saveNotice=document.getElementById('settings-save-notice');
+        const retrySettings=document.getElementById('retry-settings');
+        const sharedFields=['autoSpeak','soundEffects','listeningDictationDefault','showExampleSentence'];
+        let settingsSave={};
+        function updateSettingStatus() {
+            const pending=Object.keys(sharedSettingEdits).length>0;
+            const {failed,restoring,scope,version}=settingsSave;
             try {
-                const settingsRef = doc(db, `${getUserDataPath()}/settings/preferences`);
-                await setDoc(settingsRef, {
-                    autoSpeak: autoSpeakEnabled,
-                    listeningDictationDefault: listeningDictationDefaultCheckbox ? listeningDictationDefaultCheckbox.checked : false,
-                    googleTts: googleTranslateTtsEnabled,
-                    merriamWebsterTts: merriamWebsterTtsEnabled,
-                    showExampleSentence: showExampleSentenceEnabled,
-                    pronunciationCheck: pronunciationCheckEnabled,
-                    soundEffects: soundEffectsEnabled,
-                    updatedAt: serverTimestamp()
-                }, { merge: true });
-            } catch (e) {
-                console.error('Save settings error:', e);
+                if (pending) sessionStorage.setItem(preferenceBuffer,JSON.stringify({scope,version,failed,edits:sharedSettingEdits}));
+                else sessionStorage.removeItem(preferenceBuffer);
+                settingsSave.buffered=true;
+            } catch { settingsSave.buffered=false; }
+            saveNotice.hidden=!pending;
+            retrySettings.hidden=!pending || !failed || restoring;
+            settingsGearButton.classList.toggle('unsaved',!retrySettings.hidden);
+            settingsGearButton.title=retrySettings.hidden ? '设置' : '共享设置未保存，点击重试';
+            settingsGearButton.setAttribute('aria-label',settingsGearButton.title);
+            saveNotice.querySelector('span').textContent=!pending ? '' :
+                restoring ? '正在核对上次未确认的共享设置…' :
+                failed ? '共享设置未保存，请核对选择后重试。' :
+                settingsSave.buffered ? '正在保存共享设置…' : '正在保存共享设置，请先不要关闭页面。';
+        }
+        function resetSettingSave(resume) {
+            sharedSettingEdits={};
+            settingsSave={scope:JSON.stringify([userId,getUserDataPath()]),version:null,failed:false};
+            if (resume && syncCode) {
+                let saved;
+                try { saved=JSON.parse(sessionStorage.getItem(preferenceBuffer)); } catch { /* 未取到有效缓存，以服务端为准 */ }
+                if (saved?.scope===settingsSave.scope) {
+                    for (const field of sharedFields) {
+                        if (typeof saved.edits?.[field]==='boolean') sharedSettingEdits[field]=saved.edits[field];
+                    }
+                    settingsSave.restoring=Object.keys(sharedSettingEdits).length>0;
+                    settingsSave.version=saved.version;
+                    settingsSave.failed=saved.failed===true;
+                }
             }
+            updateSettingStatus();
+        }
+        function reconcileSettings(remote) {
+            const version=remote.updatedAt?.toMillis?.() ?? null;
+            const state=settingsSave;
+            if (state.restoring) {
+                state.restoring=false;
+                for (const [field,value] of Object.entries(sharedSettingEdits)) {
+                    if (remote[field]===value) delete sharedSettingEdits[field];
+                }
+                // 刷新期间其他设备有更新，或上次明确被拒时，先让用户核对，避免自动覆盖。
+                if (version!==state.version) state.failed=true;
+                updateSettingStatus();
+                if (!state.failed) void saveSettingsToFirestore();
+            }
+            state.version=version;
+            return {...remote,...sharedSettingEdits};
+        }
+        // 同一轮操作合并，立即提交。旧空间迟到的响应不得清理新空间的改动。
+        const queueSetting = (field,value) => {
+            if (!syncCode) return;
+            sharedSettingEdits[field]=value;
+            if (settingsSave.request || settingsSave.restoring) updateSettingStatus();
+            else void saveSettingsToFirestore();
         };
+        function saveSettingsToFirestore() {
+            const state=settingsSave;
+            if (state.request || state.restoring || !Object.keys(sharedSettingEdits).length) return state.request;
+            state.failed=false;
+            updateSettingStatus();
+            state.request=Promise.resolve().then(async()=>{
+                try {
+                    while (state===settingsSave && Object.keys(sharedSettingEdits).length) {
+                        if (!syncCode || !isAuthReady || switchingSpace || !activeProfile()) {
+                            state.failed=true;
+                            break;
+                        }
+                        const patch={...sharedSettingEdits};
+                        const ref=doc(db,`${getUserDataPath()}/settings/preferences`);
+                        await setDoc(ref,{...patch,updatedAt:serverTimestamp()},{merge:true});
+                        if (state!==settingsSave) return;
+                        for (const [field,value] of Object.entries(patch)) {
+                            if (sharedSettingEdits[field]===value) delete sharedSettingEdits[field];
+                        }
+                        if (Object.keys(sharedSettingEdits).length) updateSettingStatus();
+                    }
+                } catch (error) {
+                    state.failed=true;
+                    console.error('Save settings error:',error);
+                } finally {
+                    state.request=null;
+                    if (state===settingsSave) updateSettingStatus();
+                }
+            });
+            return state.request;
+        }
+        retrySettings.addEventListener('click',saveSettingsToFirestore);
 
         setSyncButton.addEventListener('click', handleSetSyncCode);
         clearSyncButton.addEventListener('click', handleClearSyncCode);
@@ -8685,6 +9010,7 @@ shine#发光"></textarea>
         let currentVerifyChinese = '';
 
         const closeMasteryVerifyGate = () => {
+            if (isVerifying) stopPronunciation();
             if (verifyTimerId) {
                 clearInterval(verifyTimerId);
                 verifyTimerId = null;
@@ -8792,7 +9118,7 @@ shine#发光"></textarea>
                     console.warn('Audio tone error:', e);
                 }
                 try {
-                    if (typeof speak === 'function') speak(currentVerifyWord);
+                    if (sharedSettingsReady && typeof speak === 'function') speak(currentVerifyWord);
                 } catch (e) {}
 
                 if (feedbackEl) {
@@ -8885,7 +9211,7 @@ shine#发光"></textarea>
                 console.warn('Audio tone error:', e);
             }
             try {
-                if (typeof speak === 'function') speak(currentVerifyWord);
+                if (sharedSettingsReady && typeof speak === 'function') speak(currentVerifyWord);
             } catch (e) {}
 
             if (feedbackEl) {
@@ -8950,6 +9276,7 @@ shine#发光"></textarea>
         };
 
         const openMasteryVerifyGate = (engWord, chnWord) => {
+            stopPronunciation();
             if (!engWord) return;
             currentVerifyWord = String(engWord).trim();
             currentVerifyChinese = chnWord || '';
@@ -9652,9 +9979,26 @@ shine#发光"></textarea>
             try { checkPracticeSize(list,repeats); return true; }
             catch (error) { showMessage(escapeHtml(error.message)); return false; }
         };
+        // 一次续练的两次档案确认和成绩查重共用 10 秒。只竞速原始读取，迟到响应不能再执行后续操作。
+        const PRACTICE_CHECK_MS=10000;
+        class PracticeCheckTimeout extends Error {}
+        async function readForPractice(read,deadline) {
+            if (deadline==null) return read();
+            const remaining=deadline-performance.now();
+            if (remaining<=0) throw new PracticeCheckTimeout();
+            let timer;
+            try {
+                const timeout=new Promise((_,reject)=>{
+                    timer=setTimeout(()=>reject(new PracticeCheckTimeout()),remaining);
+                });
+                const snapshot=await Promise.race([read(),timeout]);
+                if (performance.now()>=deadline) throw new PracticeCheckTimeout();
+                return snapshot;
+            } finally { clearTimeout(timer); }
+        }
         // 实时监听可能尚未收到另一页的归档通知。开场核对具体文档，不给已经开始的场次换人。
         let ownerCheck=0;
-        const verifyPracticeOwner=async owner=>{
+        const verifyPracticeOwner=async (owner,deadline=null)=>{
             if(!owner || !ownProfile(owner) || switchingSpace || isSavingSession)return false;
             if(visibleProfiles().some(p=>p.id!==owner.profileId && sameProfileName(p.name,owner.profileName))){
                 showMessage('当前存在同名档案，请在设置中按编号核对并改名后再开始。');
@@ -9665,17 +10009,18 @@ shine#发光"></textarea>
             showLoader('正在核对练习档案…');
             try{
                 const ref=doc(db,owner.path+'/profiles',owner.profileId);
-                const snap=await getDocFromServer(ref);
+                const snap=await readForPractice(()=>getDocFromServer(ref),deadline);
                 if(!current())return false;
                 if(snap.metadata?.fromCache || snap.metadata?.hasPendingWrites)throw Error('档案未确认');
                 const profile=snap.exists()?snap.data():null;
                 if(!profile || profile.archivedAt || profile.name!==owner.profileName || !ownProfile(owner)){
-                    await initUserProfile();
+                    await initUserProfile(null,deadline);
                     if(current())showMessage('档案已变化，请核对当前练习人后重新开始。');
                     return false;
                 }
                 return true;
-            }catch{
+            }catch(error){
+                if(current() && error instanceof PracticeCheckTimeout)throw error;
                 if(current())showMessage('未能核对练习档案，请联网后重新开始。原有记录仍保留。');
                 return false;
             }finally{
@@ -9729,6 +10074,7 @@ shine#发光"></textarea>
         };
         const takeDraft=()=>{
             closeQuizLeave();
+            releaseQuizMessage(false);
             clearClockWarning();
             const draft=activeDraft;
             activeDraft=null;
@@ -9783,7 +10129,7 @@ shine#发光"></textarea>
         const draftFailure=draft=>{
             draft.failed=true;
             if(activeDraft!==draft)return;
-            draftNotice('本机未能保存最新进度，请勿刷新或关闭页面。'+(clockWarning.hidden?'可继续练习并正常结算。':''));
+            draftNotice('本机未能保存最新进度，请勿刷新或关闭页面。'+(clockWarning.hidden && !draft.profilePaused?'可继续练习并正常结算。':''));
             if(!clockWarning.hidden)showClockStorage();
         };
         const draftPosition=kind=>kind==='cards'?currentFlashcardIndex:kind==='mcq'?currentMcQuizIndex:
@@ -9884,9 +10230,21 @@ shine#发光"></textarea>
             return activeDraft===d && owner===practiceOwner && !owner.accessLost;
         };
         // 刷新前已有逐题检查点，离开页面时再同步提交最后一次游标更新。
-        window.addEventListener('pagehide',()=>checkpoint());
+        window.addEventListener('pagehide',()=>{
+            pageSuspended=true;
+            checkpoint();
+            disablePronunciationCheck();
+            stopPronunciation(true);
+            clearDictionary();
+        });
+        window.addEventListener('pageshow',()=>{
+            if (!pageSuspended) return;
+            pageSuspended=false;
+            resumeVisibleTyping();
+        });
         window.addEventListener('beforeunload',event=>{
-            if(activeDraft?.failed || (activeDraft?.saving && !activeDraft.buffered) || [...pendingPractice.values()].some(job=>!job.local)){
+            const unbufferedSettings=!settingsSave.buffered && Object.keys(sharedSettingEdits).length>0;
+            if(unbufferedSettings || activeDraft?.failed || (activeDraft?.saving && !activeDraft.buffered) || [...pendingPractice.values()].some(job=>!job.local)){
                 event.preventDefault();
                 event.returnValue=true;
             }
@@ -9960,9 +10318,10 @@ shine#发光"></textarea>
             const current=()=>generation===spaceGeneration && ownProfile(owner) && !switchingSpace && !practiceOwner;
             if(!validDraftId(id))return showMessage('草稿编号异常，已保留原件。');
             openingDraft=true;
+            const deadline=performance.now()+PRACTICE_CHECK_MS;
             let release;
             try{
-                if(!await verifyPracticeOwner(owner) || !current())return;
+                if(!await verifyPracticeOwner(owner,deadline) || !current())return;
                 showLoader('正在核对本机进度…');
                 // 列表加载时若时钟仍未校准，最新输入可能只在本标签页。先复核，不能用旧快照覆盖。
                 if(repairNeeded && !discard){
@@ -9989,14 +10348,14 @@ shine#发光"></textarea>
                     void restorePendingPractice();
                     return showMessage('这场练习已进入待存列表，请核对后重试保存。');
                 }
-                const remote=await getDocFromServer(doc(db,owner.path+'/practiceSessions',id));
+                const remote=await readForPractice(()=>getDocFromServer(doc(db,owner.path+'/practiceSessions',id)),deadline);
                 if(!current())return;
                 if(remote.metadata?.fromCache || remote.metadata?.hasPendingWrites)throw Error('保存状态未确认');
                 if(remote.exists())return showMessage('已有同编号的练习记录，已停止恢复。请核对后再放弃草稿。');
                 if(Number.isSafeInteger(saved.paper?.startedAt) && saved.paper.startedAt>Date.now())
                     return showMessage('设备时间早于练习开始时间。已保留本机草稿，请校准时间后重新选择继续练习。');
                 const decoded=decodePracticeDraft(saved,owner,id,quizDraftKind);
-                if(!await verifyPracticeOwner(owner) || !current())return;
+                if(!await verifyPracticeOwner(owner,deadline) || !current())return;
                 if(!beginSession(owner,decoded.items))return;
                 const d=activeDraft={owner,id,kind:decoded.paper.kind,storedKind:summary.kind,store,release,total:summary.total,
                     revision:summary.revision,confirmed:summary,elapsed:decoded.cursor.elapsed,since:performance.now(),persisted:true,resumed:true};
@@ -10009,7 +10368,20 @@ shine#发光"></textarea>
                     throw error;
                 }
             }catch(error){
-                if(current())showMessage(error?.code==='draft-conflict'?escapeHtml(error.message):
+                if(!current())return;
+                if(error instanceof PracticeCheckTimeout){
+                    const hint='进度核对超时，已保留本机草稿。请检查网络后重试。';
+                    // 放弃必须从列表重新确认。续练重试也要重新核对档案、草稿版本、待存和云端状态。
+                    if(discard)return showMessage(hint);
+                    showMessage(hint+'<br><button type="button" id="retry-draft-check" class="secondary">重新核对并继续</button>');
+                    document.getElementById('retry-draft-check').onclick=()=>{
+                        dismissMessage();
+                        if(current())void openDraft(summary,owner,false,repairNeeded);
+                        else showMessage('档案或进度已变化，请重新核对。');
+                    };
+                    return;
+                }
+                showMessage(error?.code==='draft-conflict'?escapeHtml(error.message):
                     '未能核对这份进度，已保留本机草稿。请检查设备时间、网络、档案或存储权限。');
             }finally{
                 release?.();
@@ -10037,9 +10409,7 @@ shine#发光"></textarea>
             typingStats=paper.typing ? typingCounters(false,cursor.typingStats ?? null,summary.answered) : null;
             typingStartedAt=null;
             isListeningDictationMode=cursor.listening;
-            autoSpeakEnabled=autoSpeakCheckbox.checked || (kind==='quiz' && cursor.listening);
-            googleTranslateTtsEnabled=googleTtsCheckbox.checked;
-            merriamWebsterTtsEnabled=merriamWebsterTtsCheckbox.checked;
+            autoSpeakEnabled=autoSpeakCheckbox.checked;
             draftPanel.hidden=true;
             draftList.replaceChildren();
             draftNotice('');
@@ -10187,13 +10557,22 @@ shine#发光"></textarea>
                 if(!practiceOwner && pendingIndex.size)void refreshDrafts();
             }
         };
+        function resumeVisibleTyping() {
+            if (inBackground() || !liveTyping(typingRound) || quizInputBlocked()) return;
+            if (typingRound.advancePending) {
+                typingRound.advancePending=false;
+                advanceQuiz();
+            } else startTypingClock();
+        }
         document.addEventListener('visibilitychange',()=>{
-            if(liveTyping(typingRound)){
-                if(document.hidden)pauseTypingClock();
-                else startTypingClock();
+            if (inBackground()) {
+                if (liveTyping(typingRound)) pauseTypingClock();
+                checkpoint();
+                stopPronunciation();
+            } else {
+                resumeVisibleTyping();
+                if (isAuthReady) void restorePendingPractice();
             }
-            if(document.hidden)checkpoint();
-            if(!document.hidden && isAuthReady)void restorePendingPractice();
         });
         const reviewPending=async()=>{
             if(switchingSpace || isSavingSession)return;
@@ -10408,9 +10787,25 @@ shine#发光"></textarea>
             return record;
         };
 
-        // 身份改变时只为原身份排队。尚未评分的题、预览和已提交场次均不重复入队。
+        // 切换登录身份或被撤权时，先在原空间记录游标。部分成绩一旦入队就会占用同号草稿。
+        const isKeepingQuizDraft=()=>!!activeDraft && activeDraft.owner===practiceOwner &&
+            (activeDraft.profilePaused || (leavingQuiz?.keepRequested===true && leavingQuiz.draft===activeDraft));
+        const preserveInterruptedDraft=()=>{
+            const draft=activeDraft;
+            if(!draft || draft.owner!==practiceOwner || submittedSession)return false;
+            if(isKeepingQuizDraft())return true;
+            if(!draft.persisted)return false;
+            const unfinished=draft.kind==='cards' || draft.kind==='worksheet' ||
+                (draft.kind==='quiz' && isCorrectionTyping) ||
+                draftItems(draft.kind).some(item=>typeof item.wasCorrect!=='boolean');
+            if(!unfinished && clockWarning.hidden)return false;
+            // showPage 会先清掉跟打状态。这里用原题、原输入保存，closeDraft 等写完再释放锁。
+            checkpoint();
+            return true;
+        };
+        // 已全部判完或本机无法建立草稿时，仍为原身份保留已判分的记录。
         const keepInterruptedPractice = () => {
-            if(!practiceOwner || submittedSession || isKeepingQuizDraft() || !clockWarning.hidden || currentQuizDetails.mode==='flashcard')return;
+            if(!practiceOwner || submittedSession || preserveInterruptedDraft() || !clockWarning.hidden || currentQuizDetails.mode==='flashcard')return;
             const answers=currentQuizDetails.mode==='sentence-blank'?sbQuizData:words;
             const record=sessionFromProgress(answers,new Date());
             if(!record)return;
@@ -10536,21 +10931,7 @@ shine#发光"></textarea>
 
         const DICTIONARY_API_BASE = 'https://api.dictionaryapi.dev/api/v2/entries/en';
         const DICTIONARY_FETCH_TIMEOUT_MS = 3500;
-        const audioUrlCache = new Map();
-        const mwAudioUrlCache = new Map();
-        const wordMetadataCache = new Map(); // key -> { word, syllables, phonetic, audioUrl }
-
-        // Merriam-Webster Learner's Dictionary 发音与权威音节
-        const MW_FETCH_TIMEOUT_MS = 3500;
-
-        const getMwAudioSubdir = (audio) => {
-            if (!audio || typeof audio !== 'string') return 'number';
-            const a = audio.trim();
-            if (/^[0-9_]/.test(a)) return 'number';
-            if (a.startsWith('gg')) return 'gg';
-            if (a.startsWith('bix')) return 'bix';
-            return a.charAt(0).toLowerCase();
-        };
+        const wordMetadataCache = new Map();
 
         const normalizeWordForMatch = (str) => {
             return String(str || '')
@@ -10630,251 +11011,188 @@ shine#发光"></textarea>
             return escapeHtml(orig);
         };
 
-        // 统一获取单词元数据（IPA 音标、音节拆分、音频链接）
+        // 跟打和单词卡需要文字音标。查询与播放器独立，音标未返回时也可以直接输入或朗读。
         const pendingWordMetadata = new Map();
-        const getWordMetadata = word => {
-            const key = String(word || '').trim().toLowerCase();
-            if (!pendingWordMetadata.has(key)) {
-                const epoch=authEpoch;
-                pendingWordMetadata.set(key,readWordMetadata(word).finally(()=>{
-                    if(epoch===authEpoch)pendingWordMetadata.delete(key);
-                }));
-            }
-            return pendingWordMetadata.get(key);
-        };
-
-        const readWordMetadata = async (word) => {
-            const epoch=authEpoch;
-            const w = String(word || '').trim();
-            if (!w) return { word: '', syllables: '', phonetic: '', audioUrl: null, mwAudioUrl: null, freeDictAudioUrl: null };
-            const key = w.toLowerCase();
-            const target = normalizeWordForMatch(w);
-            if (!target) return { word: '', syllables: '', phonetic: '', audioUrl: null, mwAudioUrl: null, freeDictAudioUrl: null };
-            if (wordMetadataCache.has(key)) {
-                return wordMetadataCache.get(key);
-            }
-
-            const result = {
-                word: w,
-                syllables: '',
-                phonetic: '',
-                mwAudioUrl: null,
-                freeDictAudioUrl: null,
-                audioUrl: null
-            };
-
-            // 1. 优先调用 Merriam-Webster：强校验精确匹配（防止短语或相关词模糊匹配导致发音/音节被串改）
-            try {
-                const mwController = new AbortController();
-                const mwTimeout = setTimeout(() => mwController.abort(), MW_FETCH_TIMEOUT_MS);
-                const mwData = await callCloudFunction('dictionary',{word:w},mwController.signal);
-                clearTimeout(mwTimeout);
-                if(epoch!==authEpoch)return result;
-                if (mwData) {
-                    if (Array.isArray(mwData)) {
-                        const exactEntries = mwData.filter(item => {
-                            if (!item || typeof item !== 'object') return false;
-                            const entryId = normalizeWordForMatch((item.meta?.id || '').split(':')[0]);
-                            const entryHw = normalizeWordForMatch(item.hwi?.hw);
-                            return entryId === target || entryHw === target;
-                        });
-
-                        const exactEntry = exactEntries.find(e => e.hwi?.prs?.some(p => p.sound && p.sound.audio)) || exactEntries[0];
-                        if (exactEntry && exactEntry.hwi) {
-                            const hwi = exactEntry.hwi;
-                            if (hwi.hw) {
-                                result.syllables = hwi.hw.replace(/\*/g, '·');
-                            }
-                            const ipa = hwi.prs?.find(p => p.ipa)?.ipa || hwi.prs?.[0]?.ipa;
-                            if (ipa) {
-                                result.phonetic = ipa.startsWith('/') ? ipa : `/${ipa}/`;
-                            } else if (hwi.prs?.[0]?.mw) {
-                                result.phonetic = `[${hwi.prs[0].mw}]`;
-                            }
-                            const soundItem = hwi.prs?.find(p => p.sound && p.sound.audio);
-                            if (soundItem && soundItem.sound && soundItem.sound.audio) {
-                                const audio = String(soundItem.sound.audio).trim();
-                                const subdir = getMwAudioSubdir(audio);
-                                result.mwAudioUrl = `https://media.merriam-webster.com/audio/prons/en/us/mp3/${subdir}/${audio}.mp3`;
-                                mwAudioUrlCache.set(key, result.mwAudioUrl);
-                            }
-                        }
-                    }
+        function clearDictionary() {
+            for (const entry of pendingWordMetadata.values()) entry.controller.abort();
+            pendingWordMetadata.clear();
+            wordMetadataCache.clear();
+        }
+        async function readPhonetics(word,signal) {
+            const response=await fetch(DICTIONARY_API_BASE+'/'+encodeURIComponent(word),{signal,credentials:'omit',referrerPolicy:'no-referrer'});
+            if (!response.ok) return null;
+            const entries=await response.json();
+            const target=normalizeWordForMatch(word);
+            const exact=Array.isArray(entries)?entries.filter(e=>normalizeWordForMatch(e?.word)===target):[];
+            if (!exact.length) return null;
+            const sounds=exact.flatMap(e=>Array.isArray(e.phonetics)?e.phonetics:[]);
+            return {phonetic:phoneticForAccent(sounds,'us',exact[0].phonetic),ukPhonetic:phoneticForAccent(sounds,'uk')};
+        }
+        const getWordMetadata = async raw => {
+            const word=spokenHeadword(raw),key=word.toLowerCase();
+            const basic={word,syllables:word.includes('-')?word.replace(/-/g,'·'):'',phonetic:'',ukPhonetic:''};
+            if (!word) return basic;
+            if (wordMetadataCache.has(key)) return wordMetadataCache.get(key);
+            if (pendingWordMetadata.has(key)) return pendingWordMetadata.get(key).promise;
+            const epoch=authEpoch, controller=new AbortController();
+            const {signal}=controller;
+            const cancelled=new Promise(resolve=>signal.addEventListener('abort',()=>resolve(null),{once:true}));
+            const timeout=setTimeout(()=>controller.abort(),DICTIONARY_FETCH_TIMEOUT_MS);
+            const promise=Promise.race([readPhonetics(word,signal),cancelled]).catch(()=>null).then(info=>{
+                clearTimeout(timeout);
+                const result=info ? {...basic,...info} : basic;
+                if (pendingWordMetadata.get(key)?.controller===controller) {
+                    pendingWordMetadata.delete(key);
+                    if (info && !signal.aborted && epoch===authEpoch) wordMetadataCache.set(key,result);
                 }
-            } catch (_) {}
-
-            // 2. 若缺少音标或 Free Dict 音频，用 Free Dictionary API 补充（同样严格校验精确匹配）
-            if(epoch!==authEpoch)return result;
-            if (!result.phonetic || !result.freeDictAudioUrl) {
-                try {
-                    const dictController = new AbortController();
-                    const dictTimeout = setTimeout(() => dictController.abort(), DICTIONARY_FETCH_TIMEOUT_MS);
-                    const dictRes = await fetch(`${DICTIONARY_API_BASE}/${encodeURIComponent(w)}`, { signal: dictController.signal });
-                    clearTimeout(dictTimeout);
-                    if (dictRes.ok) {
-                        const dictData = await dictRes.json();
-                        if(epoch!==authEpoch)return result;
-                        const dictEntries = Array.isArray(dictData) ? dictData.filter(item => {
-                            if (!item || typeof item !== 'object') return false;
-                            return normalizeWordForMatch(item.word) === target;
-                        }) : [];
-                        const dictEntry = dictEntries[0];
-                        if (dictEntry) {
-                            if (!result.phonetic) {
-                                const phon = dictEntry.phonetic || dictEntry.phonetics?.find(p => p.text && String(p.text).trim())?.text;
-                                if (phon) result.phonetic = phon.startsWith('/') ? phon : `/${phon}/`;
-                            }
-                            if (!result.freeDictAudioUrl && Array.isArray(dictEntry.phonetics)) {
-                                const audio = dictEntry.phonetics.find(p => p.audio && typeof p.audio === 'string' && p.audio.trim().length > 0)?.audio?.trim();
-                                if (audio) {
-                                    result.freeDictAudioUrl = audio;
-                                    audioUrlCache.set(key, audio);
-                                }
-                            }
-                        }
-                    }
-                } catch (_) {}
-            }
-
-            // 3. 音节兜底：若单词含有连字符且词典未拆分，用中点格式化
-            if (!result.syllables && w.includes('-')) {
-                result.syllables = w.replace(/-/g, '·');
-            }
-
-            result.audioUrl = result.mwAudioUrl || result.freeDictAudioUrl || null;
-            if(epoch===authEpoch)wordMetadataCache.set(key, result);
-            return result;
-        };
-
-        const getDictionaryAudioUrl = async (word) => {
-            const w = String(word || '').trim();
-            if (!w) return null;
-            const key = w.toLowerCase();
-            if (audioUrlCache.has(key)) return audioUrlCache.get(key);
-            const meta = await getWordMetadata(w);
-            return meta.freeDictAudioUrl || null;
-        };
-
-        const getMerriamWebsterAudioUrl = async (word) => {
-            const w = String(word || '').trim();
-            if (!w) return null;
-            const key = w.toLowerCase();
-            if (mwAudioUrlCache.has(key)) return mwAudioUrlCache.get(key);
-            const meta = await getWordMetadata(w);
-            return meta.mwAudioUrl || null;
-        };
-
-        const preloadGoogleTtsWord = (word) => {
-            const w = (word && String(word).trim()) || '';
-            if (!w) return;
-            getWordMetadata(w).then(() => {});
-        };
-
-        const preloadGoogleTtsWords = (wordList) => {
-            if (!Array.isArray(wordList)) return;
-            wordList.slice(0, 6).forEach(w => {
-                const en = (w && (w.english != null ? w.english : w.English));
-                if (en) preloadGoogleTtsWord(String(en).trim());
+                return result;
             });
+            pendingWordMetadata.set(key,{controller,promise});
+            if (pendingWordMetadata.size>80) pendingWordMetadata.values().next().value.controller.abort();
+            return promise;
         };
 
-        const preloadWordMetadata = (wordList) => {
-            if (!Array.isArray(wordList) || wordList.length === 0) return;
-            wordList.slice(0, 8).forEach(w => {
-                const en = (w && (w.english != null ? w.english : w.English));
-                if (en) getWordMetadata(String(en).trim());
-            });
-        };
-
-        const preloadMerriamWebsterWord = (word) => {
-            preloadGoogleTtsWord(word);
-        };
-
-        // 朗读结束通知：发音自检等 TTS 播完再开麦克风（避免录到系统朗读声）
-        let speakEndCallback = null;
-        const notifySpeakEnded = () => {
-            if (speakEndCallback) {
-                const cb = speakEndCallback;
-                speakEndCallback = null;
-                cb();
-            }
-        };
-        const onNextSpeakEnd = (cb, fallbackMs = 4000) => {
-            speakEndCallback = cb;
-            // 兜底：万一 onend 未触发（部分浏览器 bug），最长等 fallbackMs
-            setTimeout(() => {if(speakEndCallback===cb)notifySpeakEnded();}, fallbackMs);
-        };
-
-        let currentUtterance = null;
-        const speakWithBrowserTts = (text) => {
-            if (!('speechSynthesis' in window)) return false;
-            window.speechSynthesis.cancel();
-            const cleanText = String(text || '').replace(/\s+/g, ' ').trim();
-            if (!cleanText) return false;
-            const utterance = new SpeechSynthesisUtterance(cleanText);
-            utterance.lang = 'en-US';
-            utterance.rate = 0.9;
-            utterance.onend = utterance.onerror = () => {
-                // 上一遍被取消的朗读可能晚于下一遍返回，不能消耗新题的发音检测回调。
-                if (currentUtterance !== utterance) return;
-                currentUtterance = null;
-                notifySpeakEnded();
-            };
-            currentUtterance = utterance;
-            window.speechSynthesis.speak(utterance);
-            return true;
-        };
-
-        let speakRequestId = 0;
-        const speak = async (text) => {
-            if (!text) return;
-            currentUtterance = null;
-            audioPlayer.onended = audioPlayer.onerror = null;
-            audioPlayer.pause();
-            audioPlayer.currentTime = 0;
-            audioPlayer.removeAttribute('src');
-            audioPlayer.load();
-            if (window.speechSynthesis) window.speechSynthesis.cancel();
+        const pronunciation=createPronunciationPlayer({view:window,notify:showVoiceStatus});
+        // 只在当前题内记录播完事件，刷新或换题重新验证，不改变草稿和成绩的数据结构。
+        let dictationAudio=null, mcAudio=null;
+        const mcAudioNotice=document.getElementById('mc-audio-notice');
+        const dictationHelp=document.getElementById('dictation-help');
+        const dictationNotice=document.getElementById('dictation-notice');
+        const dictationSpell=document.getElementById('dictation-spell');
+        const dictationBrowser=document.getElementById('dictation-browser');
+        function resetDictationAudio() {
+            dictationAudio=null;
+            dictationHelp.hidden=true;
+            checkButton.disabled=false;
+            checkButton.textContent='检查答案';
+        }
+        function audioProblem(state,message) {
+            if (!state || state!==dictationAudio || state.word.wasCorrect!==null || submittedSession) return;
+            state.pending=false;
+            if (!state.ready) checkButton.textContent='请先重听';
+            const keep=activeDraft?.persisted?'返回主页可暂存。':'本机无法暂存，请留在本页重试。';
+            dictationNotice.textContent=message+(state.ready?' 已完整播放过，可以继续作答。':
+                ' 暂未判分，'+keep);
+            dictationSpell.hidden=!hasMeaning(state.word);
+            dictationBrowser.hidden=!window.speechSynthesis?.speak || !window.SpeechSynthesisUtterance;
+            dictationHelp.hidden=false;
+        }
+        function stopPronunciation(clear=false) {
+            if (dictationAudio?.pending) audioProblem(dictationAudio,'朗读已暂停，请重听。');
+            if (mcAudio?.pending) mcAudioProblem(mcAudio,'朗读已暂停，请重听。');
+            if (clear) pronunciation.clear();
+            else pronunciation.stop();
+            stopListeningForWord();
+        }
+        function voiceSources() {
+            return youdaoCheckbox.checked ? ['youdao'] : [];
+        }
+        function speak(text,ended,manual=true,options={}) {
+            if (!text || voicePaused() || activeDraft?.profilePaused) return;
+            stopListeningForWord();
             unlockAudioContext();
-            const mySpeakId = ++speakRequestId;
-
-            const fallbackBrowserTts = (showTip, msg) => {
-                if (mySpeakId !== speakRequestId) return;
-                if (speakWithBrowserTts(text)) {
-                    if (showTip && msg) showVoiceStatus(msg, "info");
-                } else {
-                    showVoiceStatus("无法加载单词发音，请检查网络连接。", "error");
-                }
+            const browser=browserVoiceCheckbox.checked && (!typingRound || typingPrefs.browser);
+            pronunciation.speak(text,{...voicePrefs,sources:voiceSources(),browser,manual,ended,...options});
+        }
+        // 听写和四选一共用播完条件。手动重播不撤销本题已确认的首次播放。
+        function playListeningQuestion(state,manual,options,current,ready,failed) {
+            if (!spokenHeadword(state.word.english)) return failed('未能识别可朗读的英文。');
+            let started=false;
+            state.pending=true;
+            speak(state.word.english,reading=>{
+                if (!current() || state.word.wasCorrect!==null || !practiceOwner || practiceOwner.invalidated ||
+                    practiceOwner.accessLost || submittedSession || leavingQuiz) return;
+                if (voicePaused()) return failed('页面已暂停朗读，请重听。');
+                if (!started) return failed('未确认发音开始，请重听。');
+                state.pending=false;
+                state.ready=true;
+                ready(reading);
+            },manual,{...options,started:()=>{started=true;},failed});
+        }
+        function prepareUpcoming(index) {
+            if (!sharedSettingsReady || inBackground()) return;
+            const word=words[index]?.english;
+            const next=new Set();
+            for (let i=index+1;i<words.length && next.size<3;i++) {
+                const name=words[i]?.english;
+                if (name && name!==word) next.add(name);
+            }
+            pronunciation.preload(next,voiceSources()[0],voicePrefs.accent);
+        }
+        function quizSpeechEnd(word) {
+            const owner=practiceOwner, index=currentWordIndex, round=typingRound;
+            if (!speechRecognition || !pronunciationCheckEnabled || word.wasCorrect!==null) return;
+            const current=()=>owner && owner===practiceOwner && !owner.invalidated && !owner.accessLost &&
+                index===currentWordIndex && word===words[index] && !submittedSession && !leavingQuiz &&
+                quizSection.style.display==='block' && !quizSection.inert &&
+                (!isTypingWithWordsMode || (typingRound===round && liveTyping(round)));
+            const consent=pronunciationConsent;
+            return reading=>{
+                if (word.wasCorrect===null) startListeningForWord({word,card:false,current,consent,reading});
             };
-
-            const useOnlinePronunciation = googleTranslateTtsEnabled || merriamWebsterTtsEnabled;
-            if (!useOnlinePronunciation) {
-                if (!speakWithBrowserTts(text)) showVoiceStatus("您的浏览器不支持语音功能。", "error");
+        }
+        function playQuizWord(manual,once=null) {
+            const word=words[currentWordIndex], state=dictationAudio;
+            if (!word || !practiceOwner || submittedSession || practiceOwner.accessLost || leavingQuiz ||
+                (practiceOwner.invalidated && needsAudio(word))) return;
+            if (!manual && !sharedSettingsReady) {
+                if (state) audioProblem(state,'共享设置尚未确认，请点重听。');
                 return;
             }
-
-            let audioUrl = null;
-            // 优先使用 Merriam-Webster 高清真人原声，其次使用 Free Dictionary 在线发音
-            if (merriamWebsterTtsEnabled) audioUrl = await getMerriamWebsterAudioUrl(text);
-            if (mySpeakId !== speakRequestId) return;
-            if (!audioUrl && googleTranslateTtsEnabled) audioUrl = await getDictionaryAudioUrl(text);
-            if (mySpeakId !== speakRequestId) return;
-
-            if (audioUrl) {
-                audioPlayer.onended = () => { audioPlayer.onended = null; notifySpeakEnded(); };
-                audioPlayer.onerror = () => {
-                    audioPlayer.onerror = null;
-                    if (mySpeakId === speakRequestId) fallbackBrowserTts(true, "在线发音加载失败，已改用浏览器朗读");
-                };
-                audioPlayer.src = audioUrl;
-                audioPlayer.play().catch(() => {
-                    if (mySpeakId === speakRequestId) fallbackBrowserTts(true, "已改用浏览器朗读");
-                });
+            if (voicePaused()) return audioProblem(state,'页面已暂停朗读，请重听。');
+            const listen=quizSpeechEnd(word);
+            if (!state || state.word!==word || word.wasCorrect!==null) {
+                speak(word.english,listen,manual);
             } else {
-                // 短语或无在线录音的词汇：自然使用浏览器语音朗读整句/整词，不弹窗打扰用户
-                fallbackBrowserTts(false);
+                // 手动选择的音源只用于这次重听，不写入本机或同步偏好。
+                const override=once==='browser'?{sources:[],browser:true}:
+                    once==='youdao'?{sources:['youdao'],browser:false}:{};
+                if (!state.ready) checkButton.textContent='等待发音…';
+                dictationHelp.hidden=true;
+                playListeningQuestion(state,manual,override,
+                    ()=>state===dictationAudio && word===words[currentWordIndex],
+                    reading=>{
+                        checkButton.disabled=false;
+                        checkButton.textContent='检查答案';
+                        dictationHelp.hidden=true;
+                        listen?.(reading);
+                    },message=>audioProblem(state,message));
             }
+            if (!manual) prepareUpcoming(currentWordIndex);
+        }
+        function repeatQuizWord() {
+            playQuizWord(true);
+        }
+        for (const [id,source] of [['retry',null],['youdao','youdao'],['browser','browser']]) {
+            document.getElementById('dictation-'+id).onclick=()=>{
+                if (dictationHelp.hidden || !dictationAudio) return;
+                playQuizWord(true,source);
+                englishInput.focus();
+            };
+        }
+        dictationSpell.onclick=()=>{
+            if (!dictationHelp.hidden && dictationAudio) toggleListeningDictation();
         };
+        function startReadyCardCheck() {
+            const check=pendingCardCheck;
+            if (!check || flashcardContent.style.display!=='block' || flashcardSpinner.style.display!=='none') return;
+            pendingCardCheck=null;
+            if (check.current()) startListeningForWord(check);
+        }
+        function playCardWord(index,manual) {
+            const word=words[index], token=cardRequest, owner=practiceOwner;
+            const current=()=>token===cardRequest && owner===practiceOwner && activeCard() &&
+                currentFlashcardIndex===index && words[index]===word && !flashcardSection.inert && !messageOpen();
+            if (!word || voicePaused() || !current()) return;
+            const check=speechRecognition && pronunciationCheckEnabled && {word,card:true,current,consent:pronunciationConsent};
+            let started=false;
+            speak(word.english,reading=>{
+                if (!started || !check || !current() || inBackground() || !pronunciationCheckEnabled) return;
+                pendingCardCheck={...check,reading};
+                startReadyCardCheck();
+            },manual,{started:()=>{started=true;}});
+            if (!manual) prepareUpcoming(index);
+        }
 
         // --- Gemini API Calls ---
         // 辅助函数：调用云函数
@@ -10946,6 +11264,10 @@ shine#发光"></textarea>
 
         // --- Main Application Flow & Page Switching ---
         const showPage = (pageId) => {
+            quizComposing=ignoreQuizEnter=false;
+            mcAudio=null;
+            resetDictationAudio();
+            stopPronunciation();
             if (pageId !== 'quiz-section') stopTypingRound();
             [setupSection, worksheetSection, quizSection, completionSection, modeSelectionSection, flashcardSection, mcQuizSection, typingPracticeSection, advancedTypingSection, sbQuizSection].forEach(sec => sec.style.display = 'none');
             
@@ -10972,10 +11294,14 @@ shine#发光"></textarea>
         const hasMeaning = word => typeof word?.chinese==='string' && !!word.chinese.trim();
         const needsAudio = word => !isTypingWithWordsMode && (isListeningDictationMode || !hasMeaning(word));
         const renderDictationPrompt = (word) => {
+            if (word.wasCorrect===null) {
+                dictationAudio={word,ready:false,pending:false};
+                checkButton.disabled=true;
+            }
             chinesePrompt.innerHTML = `
                 <div class="dictation-prompt-card" id="dictation-prompt-card">
                     <div class="dictation-card-top">
-                        <div class="dictation-speaker-badge" id="dictation-card-speak-btn" role="button" tabindex="0" title="点击重新朗读 (快捷键: Ctrl)">
+                        <div class="dictation-speaker-badge" id="dictation-card-speak-btn" role="button" tabindex="0" aria-label="重新朗读当前单词" title="点击重新朗读 (快捷键: Ctrl)">
                             <svg class="dictation-speaker-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                 <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
                                 <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
@@ -11017,18 +11343,27 @@ shine#发光"></textarea>
                 </div>
             `;
 
+            if (/[/／]/.test(word.english)) {
+                chinesePrompt.querySelector('.dictation-card-subtitle').textContent='听到 slash 时输入 /，请写出完整内容';
+            }
+            const pattern=dictationFormatHint(word.english);
+            if (pattern) {
+                const hint=document.createElement('span');
+                hint.className='dictation-format';
+                hint.textContent='请保留符号和空格，按此格式输入 '+pattern;
+                chinesePrompt.querySelector('.dictation-card-info').append(hint);
+            }
             const speakBtn = document.getElementById('dictation-card-speak-btn');
             if (speakBtn) {
                 speakBtn.addEventListener('click', () => {
-                    speak(word.english);
+                    if (quizInputBlocked() || !speakBtn.isConnected) return;
+                    repeatQuizWord();
                     pulseDictationSpeaker();
                 });
-                speakBtn.addEventListener('keydown', (e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        speak(word.english);
-                        pulseDictationSpeaker();
-                    }
+                speakBtn.addEventListener('keydown', event => {
+                    if (event.defaultPrevented || (event.key!=='Enter' && event.key!==' ')) return;
+                    event.preventDefault();
+                    if (!event.repeat && !composingQuizKey(event)) speakBtn.click();
                 });
             }
 
@@ -11070,11 +11405,16 @@ shine#发光"></textarea>
         };
 
         const toggleListeningDictation = () => {
-            if(isTypingWithWordsMode || submittedSession)return;
+            if(isTypingWithWordsMode || submittedSession || quizInputBlocked())return;
             if(!hasMeaning(words[currentWordIndex]) && needsAudio(words[currentWordIndex])){
                 return showMessage('本题没有中文释义，请听发音作答。');
             }
+            // 只记在本场内存里。切到中文后仍须允许暂存，不能让空输入触发提前结算。
+            if (isListeningDictationMode && activeDraft?.kind==='quiz') activeDraft.switchedToSpelling=true;
+            resetDictationAudio();
+            stopPronunciation();
             isListeningDictationMode = !isListeningDictationMode;
+            autoSpeakEnabled=autoSpeakCheckbox.checked;
             checkpoint();
             updateDictationToggleUI();
 
@@ -11082,10 +11422,12 @@ shine#发光"></textarea>
             if (quizSection && quizSection.style.display !== 'none' && currentWordIndex < words.length) {
                 const currentWord = words[currentWordIndex];
                 if (checkButton.style.display !== 'none' && !isCorrectionTyping) {
+                    feedback.textContent='';
                     if (isListeningDictationMode) {
                         renderDictationPrompt(currentWord);
+                        if (pauseForChangedProfile()) return;
                         englishInput.placeholder = '听发音输入英文单词 (按 Ctrl 重听)';
-                        speak(currentWord.english);
+                        repeatQuizWord();
                     } else {
                         chinesePrompt.textContent = questionMeaning(currentWord);
                         englishInput.placeholder = '_ '.repeat(currentWord.english.length).trim();
@@ -11112,11 +11454,8 @@ shine#发光"></textarea>
             typingStats = isTypingWithWordsMode ? typingCounters(progressiveTyping && repetitions>1) : null;
             if (isTypingWithWordsMode) {
                 isListeningDictationMode = false;
-                preloadWordMetadata(words);
             }
-            autoSpeakEnabled = isListeningDictationMode ? true : autoSpeakCheckbox.checked;
-            googleTranslateTtsEnabled = googleTtsCheckbox.checked;
-            merriamWebsterTtsEnabled = merriamWebsterTtsCheckbox.checked;
+            autoSpeakEnabled = autoSpeakCheckbox.checked;
             currentWordIndex = 0;
             score = 0;
             currentQuizCombo = 0;
@@ -11151,10 +11490,6 @@ shine#发光"></textarea>
             if (!isTypingWithWordsMode) {
                 shuffleArray(words);
             }
-            // 使用 Google 翻译语音且自动朗读时，预加载前几个词，减少首词延迟
-            if ((googleTranslateTtsEnabled || merriamWebsterTtsEnabled) && readTypingWord(0) && words.length > 0) {
-                preloadGoogleTtsWords(words);
-            }
             // 预加载前几题的例句
             if (showExampleSentenceEnabled && (!isTypingWithWordsMode || typingPrefs.example)) {
                 words.slice(0, 3).forEach(w => preloadExampleSentence(w));
@@ -11165,9 +11500,16 @@ shine#发光"></textarea>
         };
 
         // --- 错1敲1：即时肌肉记忆跟拼逻辑 ---
+        const dictationParts = text => text.split(/[/／]/).map(part=>part.trim());
+        // 跟拼沿用首次判题的模式，即使切换了提示或从草稿恢复，也只规范比较值。
+        const correctionKey = (word,value) => {
+            const text=normalizeForCompare(value);
+            return word.answerMode==='dictation' && /[/／]/.test(word.english) ? dictationParts(text).join('/') : text;
+        };
+        const correctionMatches = () => correctionKey(words[currentWordIndex],englishInput.value)===currentTargetCorrection;
         const startCorrectionTyping = (currentWord) => {
             isCorrectionTyping = true;
-            currentTargetCorrection = normalizeForCompare(currentWord.english);
+            currentTargetCorrection = correctionKey(currentWord,currentWord.english);
 
             if (correctionGuideContainer) {
                 correctionGuideContainer.style.display = 'block';
@@ -11250,7 +11592,7 @@ shine#发光"></textarea>
         };
 
         const skipCorrectionTyping = () => {
-            if (!isCorrectionTyping) return;
+            if (!isCorrectionTyping || quizInputBlocked() || quizComposing) return;
             isCorrectionTyping = false;
             checkpoint();
             englishInput.disabled = true;
@@ -11443,30 +11785,52 @@ shine#发光"></textarea>
         };
 
         const finishPronunciation = word => {
-            stopListeningForWord();
-            if (pronunciationResult && pronunciationResult.target === (word.english || '').toLowerCase().trim()) {
-                word.pronunciation = {
-                    matched: pronunciationResult.matched,
-                    spoken: pronunciationResult.spoken,
-                    similarity: pronunciationResult.similarity
-                };
-                pronunciationHideWord = false;
-                updatePronunciationUI('result', pronunciationResult);
+            const attempt=pronunciationAttempt;
+            const result=attempt && !attempt.card && !inBackground() && attempt.word===word && attempt.current() &&
+                pronunciationResult?.target===(word.english || '').toLowerCase().trim() ? pronunciationResult : null;
+            stopPronunciation();
+            if (result) {
+                word.pronunciation = {matched:result.matched,spoken:result.spoken,similarity:result.similarity};
+                updatePronunciationUI('result',result);
             }
         };
 
         // 只有独立拼写、听写走首次提交判分。跟打未完成前不能写入 false。
         const checkAnswer = () => {
-            if (isTypingWithWordsMode || submittedSession || !practiceOwner || words[currentWordIndex]?.wasCorrect !== null) return;
-            const timeTakenSeconds = (performance.now() - wordStartTime) / 1000;
-            words[currentWordIndex].timeTakenSeconds = timeTakenSeconds;
-
-            const userAnswer = normalizeForCompare(englishInput.value);
-            const correctAnswer = normalizeForCompare(words[currentWordIndex].english);
+            if (isTypingWithWordsMode || submittedSession || !practiceOwner || practiceOwner.accessLost ||
+                quizInputBlocked() || quizComposing || words[currentWordIndex]?.wasCorrect !== null) return;
+            if (needsAudio(words[currentWordIndex]) &&
+                (!dictationAudio?.ready || dictationAudio.word!==words[currentWordIndex])) {
+                if (dictationAudio?.pending) showVoiceStatus('请等本题播完后再检查答案。');
+                return;
+            }
+            let userAnswer = normalizeForCompare(englishInput.value);
+            let correctAnswer = normalizeForCompare(words[currentWordIndex].english);
 
             if (userAnswer === '') { feedback.textContent = '请输入答案！'; feedback.className = ''; return; }
 
             const currentWord = words[currentWordIndex];
+            if (needsAudio(currentWord) && /[/／]/.test(correctAnswer)) {
+                // 只在听写判题副本中统一分隔符。缺段先提示补全，不能把半个词写入错题本。
+                const expected=dictationParts(correctAnswer),typed=dictationParts(userAnswer);
+                if (expected.length!==typed.length || expected.some((part,i)=>part && !typed[i])) {
+                    feedback.textContent='本题含斜线，请用 / 分隔并写全各部分，暂未判分。';
+                    feedback.className='';
+                    englishInput.focus();
+                    return;
+                }
+                correctAnswer=expected.join('/');
+                userAnswer=typed.join('/');
+            }
+            if (needsAudio(currentWord) && userAnswer!==correctAnswer && dictationFormatHint(correctAnswer,userAnswer)) {
+                feedback.textContent='请按上方格式补全符号和各部分，暂未判分。';
+                feedback.className='';
+                englishInput.focus();
+                return;
+            }
+            const timeTakenSeconds = (performance.now() - wordStartTime) / 1000;
+            currentWord.timeTakenSeconds = timeTakenSeconds;
+            resetDictationAudio();
             currentWord.answerMode=needsAudio(currentWord)?'dictation':'spelling';
             if(currentWord.answerMode==='spelling')chinesePrompt.textContent=currentWord.chinese;
 
@@ -11571,7 +11935,7 @@ shine#发光"></textarea>
             typingStartedAt=null;
         };
         const startTypingClock = () => {
-            if (!leavingQuiz && typingStartedAt===null && typingStats && typingStats.good+typingStats.bad && !document.hidden)
+            if (!quizInputBlocked() && typingStartedAt===null && typingStats && typingStats.good+typingStats.bad && !document.hidden)
                 typingStartedAt=performance.now();
         };
         const renderTypingMeter = (meter,stats) => {
@@ -11612,6 +11976,12 @@ shine#发光"></textarea>
             for (const key of ['size','read']) typingUI(key).value=typingPrefs[key];
             for (const key of ['meaning','phonetic']) typingUI(key).checked=typingPrefs[key];
             typingUI('sounds').checked=typingSounds();
+            typingUI('accent').value=voicePrefs.accent;
+            typingUI('rate').value=String(voicePrefs.rate);
+            typingUI('browser').checked=browserVoiceCheckbox.checked && typingPrefs.browser;
+            typingUI('browser').disabled=!browserVoiceCheckbox.checked;
+            typingUI('voice-note').textContent=voiceHelp(true) || (browserVoiceCheckbox.checked?
+                '口音和语速也用于其他练习。':'主页已关闭浏览器朗读。口音和语速也用于其他练习。');
             typingUI('example').disabled=!showExampleSentenceEnabled;
             typingUI('example').checked=showExampleSentenceEnabled && typingPrefs.example;
             typingUI('example-note').textContent=showExampleSentenceEnabled?'隐藏字母时会自动收起例句。':'可在主页设置中开启例句。';
@@ -11624,7 +11994,7 @@ shine#发光"></textarea>
         };
         const pauseTyping = () => {
             let round=typingRound;
-            if (!liveTyping(round) || round.phase==='restored' || round.composing) return;
+            if (quizInputBlocked() || !liveTyping(round) || round.phase==='restored' || quizComposing) return;
             if (round.phase==='complete') {
                 advanceQuiz();
                 round=typingRound;
@@ -11640,14 +12010,7 @@ shine#发光"></textarea>
             clearTimeout(round.revealTimer);
             round.phase='input';
             round.revealed=false;
-            ++speakRequestId;
-            currentUtterance=null;
-            speakEndCallback=null;
-            audioPlayer.onended=audioPlayer.onerror=null;
-            audioPlayer.pause();
-            window.speechSynthesis?.cancel();
-            stopListeningForWord();
-            pronunciationTarget='';
+            stopPronunciation();
             typingUI('break').hidden=false;
             quizSection.classList.add('typing-paused');
             applyTypingPrefs();
@@ -11670,6 +12033,8 @@ shine#发光"></textarea>
             startTypingClock();
             focusTyping();
             promptTyping(round,round.count);
+            // 在暂停页更换口音后，仅准备后续词，不自动重读已输入一半的词。
+            if (readTypingWord(currentWordIndex)) prepareUpcoming(currentWordIndex);
             if (showExampleSentenceEnabled && typingPrefs.example && !round.mask.size && !round.exampleRequested) {
                 round.exampleRequested=true;
                 void showExampleSentenceForWord(round.word);
@@ -11688,9 +12053,10 @@ shine#发光"></textarea>
             Object.assign(typingPrefs,typingDefaults);
             saveTypingPrefs();
         };
-        for (const key of ['meaning','phonetic','sounds','example','read','size']) {
+        for (const key of ['meaning','phonetic','sounds','example','read','size','browser']) {
             typingUI(key).onchange=event=>{
                 typingPrefs[key]=event.target.type==='checkbox'?event.target.checked:event.target.value;
+                if (key==='read' || key==='browser') stopPronunciation();
                 saveTypingPrefs();
             };
         }
@@ -11758,7 +12124,7 @@ shine#发光"></textarea>
             });
             display.append(fragment);
             const round = typingRound = {owner:practiceOwner,word,target,letters,display,mask,
-                phase:'input',input:'',count:0,composing:false,timer:null,revealed:false,pausedAt:null};
+                phase:'input',input:'',count:0,timer:null,revealed:false,pausedAt:null};
             quizSection.classList.add('inline-typing');
             applyTypingPrefs();
             backToMenuButton.textContent='结束跟打';
@@ -11777,15 +12143,20 @@ shine#发光"></textarea>
             // 词典可能在输入、纠错或切换词条后返回。只加音节标记和音标，不重建题面。
             const annotate = data => {
                 if (!currentTyping(round)) return;
+                round.meta=data;
                 for (const i of typingSyllableStarts(target,data?.syllables)) letters[i].classList.add('syllable-start');
-                if (!data?.phonetic) return;
+                round.ipaLine?.remove();
+                const phonetic=voicePrefs.accent==='uk'?data?.ukPhonetic:data?.phonetic;
+                if (!phonetic) return;
                 const line = document.createElement('div'), badge = document.createElement('span');
                 line.className = 'typing-phonetic-line';
                 badge.className = 'typing-phonetic-badge';
-                badge.textContent = data.phonetic;
+                badge.textContent = phonetic;
                 line.append(badge);
                 meaning.before(line);
+                round.ipaLine=line;
             };
+            round.annotate=annotate;
             if (meta) annotate(meta);
             else void getWordMetadata(word.english).then(annotate);
         };
@@ -11817,15 +12188,16 @@ shine#发光"></textarea>
             }
         };
 
+        const quizInputBlocked = () => !!leavingQuiz || messageOpen() || quizSection.inert || !clockWarning.hidden;
         const advanceQuiz = () => {
-            if (submittedSession || !practiceOwner || typeof words[currentWordIndex]?.wasCorrect !== 'boolean') return;
+            if (quizInputBlocked() || submittedSession || !practiceOwner || typeof words[currentWordIndex]?.wasCorrect !== 'boolean') return;
             currentWordIndex++;
             showNextWord();
             checkpoint();
         };
         const handleTypingInput = () => {
             let round = typingRound;
-            if (!liveTyping(round) || round.composing || round.phase==='restored') return;
+            if (quizInputBlocked() || !liveTyping(round) || quizComposing || round.phase==='restored') return;
             const raw = englishInput.value;
             if (round.phase==='wrong') {
                 englishInput.value = '';
@@ -11882,10 +12254,17 @@ shine#发光"></textarea>
             typingHint('✓ 拼对了','correct');
             englishInput.value = '';
             checkpoint(true);
-            round.timer = setTimeout(()=>{ if (liveTyping(round)) advanceQuiz(); },160);
+            round.timer = setTimeout(()=>{
+                if (!liveTyping(round)) return;
+                if (inBackground() || quizInputBlocked()) { round.advancePending=true; return; }
+                advanceQuiz();
+            },160);
         };
 
         const showNextWord = () => {
+            quizComposing=false;
+            resetDictationAudio();
+            stopPronunciation();
             if (currentWordIndex < words.length) stopTypingRound();
             isCorrectionTyping = false;
             currentTargetCorrection = '';
@@ -11940,39 +12319,16 @@ shine#发光"></textarea>
                 englishInput.value = '';
                 englishInput.disabled = false;
                 if (!typingRound) feedback.textContent = '';
-                stopListeningForWord(); // 停掉上一题的监听
-                pronunciationResult = null;
-                const pronFeedback = document.getElementById('pronunciation-feedback');
-                if (pronFeedback) pronFeedback.style.display = 'none';
                 checkButton.style.display = typingRound?'none':'block';
                 nextButton.style.display = 'none';
-                englishInput.focus();
-                if (typingRound) promptTyping(typingRound,0);
                 wordStartTime = performance.now();
+                if (pauseForChangedProfile()) return;
+                if (messageOpen()) pauseQuizForMessage();
+                else englishInput.focus();
+                if (typingRound) promptTyping(typingRound,0);
                 const autoRead=readTypingWord(currentWordIndex);
                 if (autoRead || needsAudio(word)) {
-                    // 第一题且使用 Google 语音时稍作延迟，避免页面刚切换时播放被拦截或未就绪
-                    if (currentWordIndex === 0 && (googleTranslateTtsEnabled || merriamWebsterTtsEnabled)) {
-                        const owner=practiceOwner, request=speakRequestId;
-                        setTimeout(() => {
-                            if(owner===practiceOwner && word===words[currentWordIndex] && !owner?.accessLost &&
-                                !submittedSession && (!isTypingWithWordsMode || (word.wasCorrect===null &&
-                                liveTyping(typingRound) && request===speakRequestId))) speak(word.english);
-                        }, 280);
-                    } else {
-                        speak(word.english);
-                    }
-                }
-                if ((googleTranslateTtsEnabled || merriamWebsterTtsEnabled) && (!isTypingWithWordsMode || autoRead))
-                    preloadGoogleTtsWord(words[currentWordIndex + 1]?.english);
-                if (speechRecognition && autoRead && pronunciationCheckEnabled) {
-                    // TTS 播完再开麦克风，避免录到系统朗读声；hideWord=true 防止拼写练习剧透答案
-                    const owner=practiceOwner;
-                    onNextSpeakEnd(() => {
-                        if (owner && owner===practiceOwner && !owner.accessLost && word===words[currentWordIndex] &&
-                            word.wasCorrect===null && !submittedSession && (!isTypingWithWordsMode || liveTyping(typingRound)))
-                            startListeningForWord(word.english,true);
-                    });
+                    playQuizWord(false);
                 }
             } else {
                 showCompletionScreen();
@@ -11981,6 +12337,7 @@ shine#发光"></textarea>
 
         const showCompletionScreen = async () => {
             if (submittedSession || !practiceOwner) return;
+            stopPronunciation();
             if (!words.some(w => typeof w.wasCorrect === 'boolean' && w.english)) {
                 goBackToMainMenu();
                 showMessage('本次未答题，没有生成练习记录。');
@@ -11989,6 +12346,7 @@ shine#发光"></textarea>
             const owner = practiceOwner;
             pauseTypingClock();
             const counters = isTypingWithWordsMode && typingStats ? typingSnapshot() : null;
+            const resumedSelfCheck = !!activeDraft?.resumed;
             const spokenWords = words.filter(w=>w.pronunciation).map(w=>({
                 english:w.english, pronunciation:{...w.pronunciation}
             }));
@@ -12048,7 +12406,9 @@ shine#发光"></textarea>
                 const matched = spokenWords.filter(w => w.pronunciation.matched).length;
                 const failed = spokenWords.filter(w => !w.pronunciation.matched);
                 let pronHtml = `<div style="margin-top:20px; padding:16px; background:var(--color-surface-soft); border-radius:var(--radius-md); border:1px solid var(--color-border);">`;
-                pronHtml += `<h3 style="margin:0 0 12px; text-align:left;">发音成绩</h3>`;
+                const heading = resumedSelfCheck ? '本次续练后的发音自检' : '发音自检';
+                pronHtml += `<h3 style="margin:0 0 12px; text-align:left;">${heading}</h3>`;
+                if (resumedSelfCheck) pronHtml += '<p>仅统计最近一次恢复练习后完成的自检，不计入答题成绩。</p>';
                 pronHtml += `<p>${spokenWords.length}个有朗读 · 匹配${matched}个 · 不匹配${failed.length}个 · 匹配率${Math.round(matched/spokenWords.length*100)}%</p>`;
                 if (failed.length > 0) {
                     pronHtml += `<div style="margin-top:12px;"><strong>发音薄弱：</strong>`;
@@ -12122,7 +12482,7 @@ shine#发光"></textarea>
         chinesePrompt.addEventListener('click',focusTyping);
         typingReveal.addEventListener('click',()=>{
             const round=typingRound;
-            if (!liveTyping(round) || !round.mask.size || round.phase!=='input' || round.composing) return;
+            if (quizInputBlocked() || !liveTyping(round) || !round.mask.size || round.phase!=='input' || quizComposing) return;
             focusTyping();
             clearTimeout(round.revealTimer);
             round.revealed=true;
@@ -12136,8 +12496,8 @@ shine#发光"></textarea>
         // 快捷键限定在当前跟打题。Tab 保留原有焦点导航，组合输入不触发动作。
         quizSection.addEventListener('keydown',event=>{
             const round=typingRound;
-            if (!currentTyping(round) || event.defaultPrevented || event.isComposing || round.composing ||
-                event.repeat || event.ctrlKey || event.metaKey || event.shiftKey || messageDialog.style.display==='flex') return;
+            if (!currentTyping(round) || event.defaultPrevented || composingQuizKey(event) || quizInputBlocked() ||
+                event.repeat || event.ctrlKey || event.metaKey || event.shiftKey) return;
             if (round.pausedAt!==null) {
                 if (event.key==='Enter' && !event.altKey && !event.target.matches('select,#typing-reset')) {
                     event.preventDefault();
@@ -12173,17 +12533,31 @@ shine#发光"></textarea>
         englishInput.addEventListener('focus',refreshTypingFocus);
         englishInput.addEventListener('blur',refreshTypingFocus);
         englishInput.addEventListener('keydown',event=>{
-            if (!typingRound || event.isComposing || typingRound.composing) return;
+            // 部分输入法只报告 Process / 229，抬键时才变成 Enter。
+            if (event.keyCode===229) ignoreQuizEnter=true;
+            if (!typingRound || composingQuizKey(event)) return;
             if ((event.repeat && event.key.length===1) ||
                 ['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) event.preventDefault();
         });
+        const handleQuizInput=()=>{
+            if (quizInputBlocked()) {
+                // 失焦时输入法仍可能送达最后一次 input，保留弹窗打开前的内容。
+                englishInput.value=quizMessage?.input ?? leavingQuiz?.input ?? englishInput.value;
+                return;
+            }
+            if (typingRound) return handleTypingInput();
+            if (activeDraft?.kind==='quiz') checkpoint();
+            if (isCorrectionTyping && correctionMatches()) completeCorrectionTyping();
+        };
         englishInput.addEventListener('compositionstart',()=>{
-            if (typingRound) typingRound.composing = true;
+            if (!quizInputBlocked()) quizComposing=true;
         });
         englishInput.addEventListener('compositionend',()=>{
-            if (!typingRound?.composing) return;
-            typingRound.composing = false;
-            handleTypingInput();
+            if (!quizComposing) return;
+            quizComposing=false;
+            // 选词的回车可能先结束组词，随后才收到不再标记 isComposing 的 keyup。
+            ignoreQuizEnter=true;
+            handleQuizInput();
         });
         for (const type of ['paste','drop']) englishInput.addEventListener(type,event=>{
             if (!liveTyping(typingRound)) return;
@@ -12192,27 +12566,20 @@ shine#发光"></textarea>
         });
 
         englishInput.addEventListener('input', event => {
-            if (typingRound) {
-                if (!event.isComposing) handleTypingInput();
-                return;
-            }
-            if(activeDraft?.kind==='quiz')checkpoint();
-            if (!isCorrectionTyping) return;
-            const currentVal = normalizeForCompare(englishInput.value);
-            if (currentVal === currentTargetCorrection) {
-                completeCorrectionTyping();
-            }
+            if (quizInputBlocked() || (!quizComposing && !event.isComposing)) handleQuizInput();
         });
 
         englishInput.addEventListener('keyup', (event) => {
             if (event.key === 'Enter') {
+                const ignore=ignoreQuizEnter || composingQuizKey(event) || quizInputBlocked();
+                ignoreQuizEnter=false;
+                if (ignore) return;
                 if (typingRound) {
-                    if (!event.isComposing && quizSection.classList.contains('confirm-restored')) handleTypingInput();
+                    if (quizSection.classList.contains('confirm-restored')) handleTypingInput();
                     return;
                 }
                 if (isCorrectionTyping) {
-                    const currentVal = normalizeForCompare(englishInput.value);
-                    if (currentVal === currentTargetCorrection) {
+                    if (correctionMatches()) {
                         completeCorrectionTyping();
                     } else {
                         englishInput.classList.remove('incorrect-shake');
@@ -12227,11 +12594,25 @@ shine#发光"></textarea>
 
         // 回车键在“下一题”激活时快速推进
         document.addEventListener('keydown', (event) => {
-            if (clockWarning.hidden && event.key === 'Enter' && !event.isComposing && !typingRound?.composing) {
+            if (event.key!=='Enter') return;
+            // 确认提示或选择继续后焦点可能立即回到输入框，同一次回车不能再交卷。
+            if (event.repeat && ignoreQuizEnter && !composingQuizKey(event)) {
+                // 跟拼刚解锁时焦点已移到下一题按钮，不让同一次长按激活它。
+                event.preventDefault();
+                return;
+            }
+            // 让重听、返回、切换盲默等按钮接收原生回车。仅“下一题”沿用推进快捷键。
+            const button=event.target.closest?.('#quiz-section button, #dictation-card-speak-btn, #mc-quiz-section button, #sb-quiz-section button, #flashcard-section button');
+            const nativeAction=button && button!==nextButton && button.id!=='sb-next-button';
+            if (!event.repeat) ignoreQuizEnter=!!nativeAction || composingQuizKey(event) || quizInputBlocked();
+            if (button && (event.repeat || composingQuizKey(event))) event.preventDefault();
+            if (nativeAction || event.defaultPrevented) return;
+            if (!leavingQuiz && clockWarning.hidden && !composingQuizKey(event) && !messageOpen()) {
                 const quizSection = document.getElementById('quiz-section');
-                if (quizSection && quizSection.style.display !== 'none') {
+                if (quizSection && quizSection.style.display !== 'none' && !quizInputBlocked()) {
                     if (nextButton && nextButton.style.display === 'block') {
                         event.preventDefault();
+                        ignoreQuizEnter=true;
                         nextButton.click();
                         return;
                     }
@@ -12248,18 +12629,15 @@ shine#发光"></textarea>
             }
         });
 
-        // 听音快捷键：按下 Ctrl 键随时重播当前单词（盲默模式核心体验）
-        document.addEventListener('keydown', (event) => {
-            if (clockWarning.hidden && event.key === 'Control' && (!typingRound || (liveTyping(typingRound) && !typingRound.composing &&
-                !event.isComposing && !event.repeat && quizSection.contains(event.target) && messageDialog.style.display!=='flex'))) {
-                const quizSection = document.getElementById('quiz-section');
-                if (quizSection && quizSection.style.display !== 'none') {
-                    if (currentWordIndex < words.length && words[currentWordIndex]?.english) {
-                        speak(words[currentWordIndex].english);
-                        pulseDictationSpeaker();
-                    }
-                }
-            }
+        // 只响应当前练习中的一次 Ctrl 按下，长按、输入法和弹窗期间不重播。
+        document.addEventListener('keydown', event => {
+            if (event.key!=='Control' || event.repeat || composingQuizKey(event) || event.defaultPrevented ||
+                voicePaused() || !clockWarning.hidden || leavingQuiz || quizSection.inert ||
+                quizSection.style.display!=='block' || !words[currentWordIndex]?.english) return;
+            if (typingRound && !liveTyping(typingRound)) return;
+            if (!quizSection.contains(event.target) && (typingRound || event.target!==document.body)) return;
+            repeatQuizWord();
+            pulseDictationSpeaker();
         });
 
         if (dictationModeToggleBtn) {
@@ -12268,38 +12646,146 @@ shine#发光"></textarea>
 
         nextButton.addEventListener('click', advanceQuiz);
         speakAgainButton.addEventListener('click', () => {
-            if(currentWordIndex < words.length) speak(words[currentWordIndex].english);
+            repeatQuizWord();
             focusTyping();
         });
         const leaveDialog=document.getElementById('quiz-leave');
+        const leaveTitle=document.getElementById('leave-title');
         const leaveKeep=document.getElementById('leave-keep');
         const leaveContinue=document.getElementById('leave-continue');
         const leaveFinish=document.getElementById('leave-finish');
         const leaveStatus=document.getElementById('leave-status');
-        let leavingQuiz=null;
-        // 只保护明确选择保留的这场练习。切换身份和撤权仍立即清屏，释放锁前等待原草稿写完。
-        const isKeepingQuizDraft=()=>leavingQuiz?.keepRequested===true &&
-            leavingQuiz.draft===activeDraft && activeDraft.owner===practiceOwner;
-        const setLeaveBusy=busy=>{
-            leaveKeep.disabled=leaveContinue.disabled=leaveFinish.disabled=busy;
+        let leavingQuiz=null, quizMessage=null;
+        // 弹窗共用练习计时的暂停逻辑。跟打已经手动暂停时，仍由原来的“继续”按钮恢复。
+        const pauseQuizClock=draft=>{
+            if(draft.pausedAt!=null)return false;
+            pauseTypingClock();
+            draft.hasPaused=true;
+            draft.pausedAt=performance.now();
+            return true;
         };
-        const closeQuizLeave=()=>{
-            if(!leavingQuiz)return;
-            const {draft}=leavingQuiz;
-            leavingQuiz=null;
-            if(leaveDialog.close)leaveDialog.close();
-            else leaveDialog.removeAttribute('open');
-            quizSection.inert=false;
+        const resumeQuizClock=draft=>{
             const delay=Math.max(0,performance.now()-draft.pausedAt);
             draft.since+=delay;
             draft.pausedAt=null;
             wordStartTime+=delay;
         };
+        // 缺释义提示可能在出题前就已打开，也可能在输入半个单词后才出现。
+        function pauseQuizForMessage(){
+            const draft=activeDraft;
+            if(quizMessage || draft?.kind!=='quiz' || draft.owner!==practiceOwner || submittedSession ||
+                quizSection.style.display!=='block' || quizSection.inert || leavingQuiz)return;
+            const focus=quizSection.contains(document.activeElement)?document.activeElement:null;
+            quizMessage={draft,focus,input:englishInput.value,paused:pauseQuizClock(draft)};
+            quizSection.inert=true;
+            messageDialogCloseButton.focus();
+        }
+        function releaseQuizMessage(restore){
+            if(!quizMessage)return;
+            const {draft,focus,paused}=quizMessage;
+            quizMessage=null;
+            if(!leavingQuiz && clockWarning.hidden && !isSavingSession)quizSection.inert=false;
+            if(draft!==activeDraft || draft.owner!==practiceOwner)return;
+            if(paused)resumeQuizClock(draft);
+            if(!restore || submittedSession || practiceOwner.accessLost || quizInputBlocked() ||
+                quizSection.style.display!=='block')return;
+            (focus?.isConnected && !focus.disabled ? focus : englishInput.disabled ? nextButton : englishInput).focus();
+            resumeVisibleTyping();
+        }
+        const leaveSection=kind=>kind==='cards'?flashcardSection:kind==='mcq'?mcQuizSection:
+            kind==='sentence'?sbQuizSection:quizSection;
+        // 跨页归档时暂停听写、四选一、句子填空和单词卡。
+        // 用当前草稿的内存标记，恢复时仍须通过原有的身份、编号和服务端校验。
+        function pauseForChangedProfile() {
+            const draft=activeDraft, owner=practiceOwner;
+            if (!draft || !owner?.invalidated || owner.accessLost || draft.owner!==owner || !ownScope(owner) ||
+                profileSpace!==owner.path || submittedSession || isSavingSession) return false;
+            const cards=draft.kind==='cards', mc=draft.kind==='mcq';
+            if (cards) {
+                if (flashcardSection.style.display!=='flex') return false;
+                if (!draft.profilePaused) {
+                    // 先使迟到的词典、例句和识别回调失效，连正在等时钟校准的末卡也保留。
+                    ++cardRequest;
+                    stopPronunciation(true);
+                    clearClockWarning();
+                    currentFlashcardIndex=Math.min(currentFlashcardIndex,words.length-1);
+                    flashcardSpinner.style.display=flashcardContent.style.display=flashcardCompletionOptions.style.display='none';
+                    flashcardPrevButton.disabled=flashcardNextButton.disabled=flashcardSpeakButton.disabled=true;
+                    flashcardProgress.textContent='单词卡已暂停';
+                    pauseQuizClock(draft);
+                }
+            } else {
+                const kind=draft.kind, word=draftItems(kind)[draftPosition(kind)];
+                if (!clockWarning.hidden || !word || leaveSection(kind).style.display!=='block' ||
+                    (!mc && kind!=='sentence' && (kind!=='quiz' || !needsAudio(word)))) return false;
+            }
+            if (draft.profilePaused && leavingQuiz) return true;
+            draft.profilePaused=true;
+            // 提示框已暂停计时，关闭后再显示保留入口，避免两套焦点互抢。
+            if (messageOpen() && !leavingQuiz) return false;
+            if (!leavingQuiz) requestQuizLeave();
+            else showProfilePause(draft);
+            // 保留刚输入的半词和已答题，计时、播音、判分都停在当前题。
+            if (!leavingQuiz?.keepRequested) checkpoint();
+            updateAllProfileDisplays();
+            return true;
+        }
+        function showProfilePause(draft) {
+            const archived=allUserProfiles.find(p=>p.id===draft.owner.profileId)?.archivedAt;
+            leaveTitle.textContent=archived?'开练档案已归档，练习已暂停':'开练档案已变化，练习已暂停';
+            leaveContinue.hidden=true;
+            leaveFinish.hidden=!!draft.persisted;
+            if (draft.kind==='cards') {
+                leaveFinish.textContent='放弃本次翻卡，返回主页';
+            } else if (draft.kind==='mcq') {
+                mcAudioNotice.textContent='练习已暂停';
+                for (const button of mcOptionsContainer.children) button.disabled=true;
+            } else if (draft.kind==='sentence') {
+                for (const button of sbOptionsContainer.children) button.disabled=true;
+            } else {
+                dictationHelp.hidden=true;
+                checkButton.disabled=true;
+                checkButton.textContent='练习已暂停';
+            }
+            if (!leaveKeep.disabled) {
+                leaveStatus.textContent='本场属于「'+draft.owner.profileName+'」。'+(draft.persisted?
+                    '请保留进度，回到主页后'+(archived?'恢复并':'')+'切回原档案，从本机进度继续。暂不计分。':
+                    '本机暂时无法保存进度，请勿刷新。');
+                (leaveKeep.hidden?leaveTitle:leaveKeep).focus();
+            }
+        }
+
+        const setLeaveBusy=busy=>{
+            leaveKeep.disabled=leaveContinue.disabled=leaveFinish.disabled=busy;
+        };
+        const closeQuizLeave=()=>{
+            if(!leavingQuiz)return;
+            const {draft,section,paused}=leavingQuiz;
+            leavingQuiz=null;
+            if(leaveDialog.close)leaveDialog.close();
+            else leaveDialog.removeAttribute('open');
+            section.inert=false;
+            leaveTitle.textContent='保留本次练习进度？';
+            leaveContinue.hidden=leaveFinish.hidden=false;
+            if(paused)resumeQuizClock(draft);
+        };
         const continueQuiz=()=>{
-            if(!leavingQuiz || leaveContinue.disabled)return;
+            if(!leavingQuiz || leaveContinue.hidden || leaveContinue.disabled)return;
+            const {kind}=leavingQuiz.draft;
             closeQuizLeave();
-            startTypingClock();
-            englishInput.focus();
+            if(kind==='sentence'){
+                (sbQuizData[sbCurrentIndex]?.wasCorrect===null?sbOptionsContainer.firstElementChild:sbNextButton)?.focus();
+                return;
+            }
+            if(kind==='cards')return flashcardSpeakButton.focus();
+            if(kind==='mcq'){
+                (words[currentMcQuizIndex]?.wasCorrect===null?mcSpeakButton:mcNextButton).focus();
+                return;
+            }
+            resumeVisibleTyping();
+            if (!submittedSession && !quizInputBlocked()) {
+                (englishInput.disabled ? nextButton : englishInput).focus();
+            }
         };
         leaveDialog.addEventListener('cancel',event=>{
             event.preventDefault();
@@ -12307,8 +12793,11 @@ shine#发光"></textarea>
         });
         leaveContinue.onclick=continueQuiz;
         leaveFinish.onclick=()=>{
-            if(!leavingQuiz || leaveFinish.disabled)return;
+            if(!leavingQuiz || leaveFinish.hidden || leaveFinish.disabled)return;
+            const {kind}=leavingQuiz.draft;
             closeQuizLeave();
+            if(kind==='cards')return goBackToMainMenu();
+            if(kind==='sentence')return finishSentenceAndLeave();
             return showCompletionScreen();
         };
         leaveKeep.onclick=async()=>{
@@ -12324,37 +12813,52 @@ shine#发光"></textarea>
             const {draft}=request;
             if(!saving || !draft.persisted || draft.failed || draft.saving || draft.confirmed?.revision!==draft.revision){
                 setLeaveBusy(false);
-                leaveStatus.textContent='未能保存最新进度。输入仍在本页，请继续练习或重试保存。';
+                leaveStatus.textContent=draft.profilePaused?'未能保存最新进度。请勿刷新或关闭页面，检查存储空间后重试。':
+                    '未能保存最新进度。进度仍在本页，请继续练习或重试保存。';
                 leaveKeep.textContent='重试保存并返回';
-                leaveContinue.focus();
+                (draft.profilePaused?leaveKeep:leaveContinue).focus();
                 return;
             }
             // 先交还这份草稿的使用权，避免返回主页时按结束练习清理它。
             void closeDraft(takeDraft(),false);
             goBackToMainMenu();
         };
-        backToMenuButton.addEventListener('click',()=>{
-            if(leavingQuiz || submittedSession || isSavingSession || !clockWarning.hidden)return;
-            const draft=activeDraft, word=words[currentWordIndex];
-            const input=typingRound?.input??englishInput.value;
-            if(!draft || !word || !input || (word.wasCorrect!==null && !isCorrectionTyping))return showCompletionScreen();
-            // 仅在手动退出且仍有未提交输入时询问。等待选择的时间不计入答题用时。
-            leavingQuiz={draft,keepRequested:false};
-            pauseTypingClock();
-            draft.hasPaused=true;
-            draft.pausedAt=performance.now();
-            quizSection.inert=true;
+        const requestQuizLeave=()=>{
+            if(leavingQuiz || messageOpen() || submittedSession || isSavingSession || !clockWarning.hidden)return;
+            const draft=activeDraft;
+            if(!draft || !practiceOwner || draft.owner!==practiceOwner)return;
+            const {kind}=draft, cards=kind==='cards', quiz=kind==='quiz';
+            const section=leaveSection(kind),items=draftItems(kind);
+            const index=draftPosition(kind),word=items[index];
+            if(!word || section.style.display!==(cards?'flex':'block'))return;
+            // 句子填空和单词卡要保留生成的题面，首题和末题反馈也由用户明确选择去留。
+            const graded=typeof word.wasCorrect==='boolean', correcting=quiz && isCorrectionTyping;
+            if(!draft.profilePaused && (quiz || kind==='mcq') && graded && !correcting && index===items.length-1)return showCompletionScreen();
+            const input=!quiz || (graded && !correcting)?'':(typingRound?.input??englishInput.value);
+            const fresh=quiz && !draft.profilePaused && index===0 && !graded && !input && !draft.resumed && !draft.switchedToSpelling &&
+                !(isTypingWithWordsMode && (typingStats?.good || typingStats?.bad));
+            if(fresh && !(needsAudio(word) && (!dictationAudio?.ready || !dictationHelp.hidden)))return showCompletionScreen();
+            // 等待选择的时间不计入答题用时。
+            leavingQuiz={draft,section,input:englishInput.value,paused:pauseQuizClock(draft),keepRequested:false};
+            stopPronunciation();
+            section.inert=true;
             setLeaveBusy(false);
             leaveKeep.hidden=!draft.persisted;
             leaveKeep.textContent='保留进度，返回主页';
-            leaveStatus.textContent=leaveKeep.hidden?'本机暂时无法保存进度。继续练习可保留当前输入。':
+            leaveStatus.textContent=leaveKeep.hidden?'本机暂时无法保存进度。请留在本页继续练习。':
+                cards?'保留当前第 '+(index+1)+' 张卡片的进度，稍后可在这台设备上继续。暂不记为完成。':
+                kind==='sentence'?'保留原题、选项和已答结果，稍后可在这台设备上继续。暂不计分。':
                 '本次输入和已答题目会保存在这台设备上。稍后可从主页继续，暂不计分。';
-            leaveFinish.textContent=words.some(w=>typeof w.wasCorrect==='boolean')?
-                '放弃当前输入，只结算已答题目':'放弃本次输入，返回主页';
+            leaveFinish.textContent=cards?'放弃本次翻卡，返回主页':items.some(w=>typeof w.wasCorrect==='boolean')?
+                (input?'放弃当前输入，只结算已答题目':'结束练习，只结算已答题目'):
+                (input?'放弃本次输入，返回主页':'放弃本次练习，返回主页');
             if(leaveDialog.showModal)leaveDialog.showModal();
             else leaveDialog.setAttribute('open','');
-            (leaveKeep.hidden?leaveContinue:leaveKeep).focus();
-        });
+            if (draft.profilePaused) showProfilePause(draft);
+            else (leaveKeep.hidden?leaveContinue:leaveKeep).focus();
+        };
+        backToMenuButton.addEventListener('click',requestQuizLeave);
+        mcBackToMenuButton.addEventListener('click',requestQuizLeave);
 
         // --- Flashcard Logic ---
         const startFlashcards = async () => {
@@ -12363,67 +12867,90 @@ shine#发光"></textarea>
             words = words.map(w => ({...w,wasCorrect:null,timeTakenSeconds:null}));
             unlockAudioContext();
             autoSpeakEnabled = autoSpeakCheckbox.checked;
-            googleTranslateTtsEnabled = googleTtsCheckbox.checked;
-            merriamWebsterTtsEnabled = merriamWebsterTtsCheckbox.checked;
             currentFlashcardIndex = 0;
             flashcardCompletionOptions.style.display = 'none';
             flashcardNav.style.display = 'flex';
-            preloadWordMetadata(words);
-            if ((googleTranslateTtsEnabled || merriamWebsterTtsEnabled) && autoSpeakEnabled && words.length > 0) {
-                preloadGoogleTtsWords(words);
-            }
             if(!await startDraft('cards'))return;
             showPage('flashcard-section');
             showFlashcard(currentFlashcardIndex);
         };
 
         let cardRequest=0;
+        const activeCard=()=>flashcardSection.style.display==='flex' && !practiceOwner?.invalidated &&
+            !practiceOwner?.accessLost && !activeDraft?.profilePaused && !submittedSession;
         const showFlashcard = async (index) => {
+            if (!activeCard()) {
+                pauseForChangedProfile();
+                return;
+            }
+            stopPronunciation();
             const token=++cardRequest, owner=practiceOwner;
-            const current=()=>token===cardRequest && owner===practiceOwner && !owner?.invalidated;
+            const current=()=>token===cardRequest && owner===practiceOwner && activeCard();
+            const review=currentQuizDetails?.practiceMode==='单词卡复习';
+            // 旧草稿可能在加载时跳过某张卡。保留原游标，点完成时先补看缺少内容的卡片。
+            const missed=review && index>=words.length ? words.findIndex(w=>!w.flashcardData) : -1;
+            if (missed>=0) index=missed;
+            currentFlashcardIndex=index;
             flashcardSpinner.style.display='none';
             if (index >= words.length) {
                 flashcardNav.style.display = 'none';
                 flashcardCompletionOptions.style.display = 'flex';
                 flashcardContent.style.display = 'none';
                 flashcardProgress.textContent = `复习完毕 (${words.length} / ${words.length})`;
-                if (currentQuizDetails && currentQuizDetails.practiceMode === '单词卡复习') {
+                if (review) {
                     // 标记完成，不将翻卡当成独立测试计入正确率。
                     const viewed = words.map(w => ({...w, wasCorrect:true}));
                     await savePracticeSessionToFirestore(viewed,new Date(),()=>showFlashcard(index));
                 }else void closeDraft(takeDraft(),true);
                 return;
             }
-            checkpoint(!!words[index].flashcardData);
-            flashcardProgress.textContent = `单词卡 ${index + 1} / ${words.length}`;
+            flashcardSpeakButton.disabled=false;
+            // 预习仍可快速翻页。复习、以及最后一张预习卡，必须在内容可见后才能前进或结束。
+            flashcardNextButton.disabled=review || index===words.length-1;
+            flashcardProgress.textContent = (missed>=0?'补看':'')+`单词卡 ${index + 1} / ${words.length}`;
             flashcardPrevButton.disabled = (index === 0);
             flashcardNextButton.textContent = (index === words.length - 1) ? '完成复习' : '下一个';
             const currentWord = words[index];
-            if (currentWord.flashcardData) {
+            const reveal=()=>{
+                flashcardSpinner.style.display='none';
                 flashcardContent.style.display='block';
-                // 确保音标存在
-                if (!currentWord.flashcardData.phonetic) {
-                    const meta = wordMetadataCache.get((currentWord.english || '').toLowerCase().trim());
-                    if (meta && meta.phonetic) currentWord.flashcardData.phonetic = meta.phonetic;
-                }
-                if (!currentWord.flashcardData.word) {
-                    currentWord.flashcardData.word = currentWord.english;
-                }
-                populateFlashcard(currentWord.flashcardData);
-                if (autoSpeakEnabled) {
-                    if (index === 0 && (googleTranslateTtsEnabled || merriamWebsterTtsEnabled)) setTimeout(() => {if(current())speak(currentWord.english);}, 280);
-                    else speak(currentWord.english);
-                }
-                if (googleTranslateTtsEnabled || merriamWebsterTtsEnabled) preloadGoogleTtsWord(words[index + 1]?.english);
-                if (words[index + 1]?.english) getWordMetadata(words[index + 1].english);
-                if (speechRecognition && autoSpeakEnabled && pronunciationCheckEnabled) {
-                    // 单词卡上答案可见，显示识别内容帮助对比发音
-                    onNextSpeakEnd(() => {if(current())startListeningForWord(currentWord.english, false);});
+                flashcardNextButton.disabled=false;
+                checkpoint(true);
+                startReadyCardCheck();
+            };
+            // 单词发音不依赖音标、音节或例句请求。
+            flashcardContent.style.display='none';
+            if (sharedSettingsReady && autoSpeakEnabled) playCardWord(index,false);
+            if (currentWord.flashcardData) {
+                // 口音变化只影响显示，不向已暂存的卡片回填或替换音标。
+                const card=currentWord.flashcardData;
+                const meta=wordMetadataCache.get(spokenHeadword(currentWord.english).toLowerCase());
+                const render=info=>{
+                    // 旧卡音标没有口音字段。只在显示时排除与已知英音重复的旧值，不改写草稿。
+                    const bare=ipa=>String(ipa || '').trim().replace(/^[/\[]|[/\]]$/g,'');
+                    const old=bare(card.phonetic)!==bare(info?.ukPhonetic)?card.phonetic:'';
+                    const uk=voicePrefs.accent==='uk';
+                    populateFlashcard({...card,word:card.word || currentWord.english,
+                        phonetic:uk?info?.ukPhonetic:info?.phonetic || old},!uk && !info?.phonetic && !!old);
+                };
+                render(meta);
+                reveal();
+                if (!meta && voicePrefs.accent==='uk') {
+                    void getWordMetadata(currentWord.english).then(info=>{if(current())render(info);});
                 }
                 return;
             }
+            checkpoint();
             flashcardSpinner.style.display = 'flex';
-            flashcardContent.style.display = 'none';
+            // 慢例句不应阻塞复习。只在仍是同一张卡时展示本地内容，详细信息到达后原位补全。
+            const showBasic=()=>{
+                if (!current() || currentWord.flashcardData) return;
+                const data={word:currentWord.english,syllables:currentWord.english,chinese:currentWord.chinese || ''};
+                populateFlashcard(data);
+                currentWord.flashcardData=data;
+                reveal();
+            };
+            const fallbackTimer=setTimeout(showBasic,4000);
             try {
                 // 并行拉取词典元数据（含音标与音节拆分）与 AI flashcardData
                 const [dictMeta, aiData] = await Promise.all([
@@ -12447,36 +12974,24 @@ shine#发光"></textarea>
                 if (!data.syllables || data.syllables === currentWord.english) {
                     if (dictMeta.syllables) data.syllables = dictMeta.syllables;
                 }
+                populateFlashcard(voicePrefs.accent==='uk'?{...data,phonetic:dictMeta.ukPhonetic}:data);
                 currentWord.flashcardData = data;
-                checkpoint(true);
-                populateFlashcard(data);
-                if (autoSpeakEnabled) {
-                    if (index === 0 && (googleTranslateTtsEnabled || merriamWebsterTtsEnabled)) setTimeout(() => {if(current())speak(currentWord.english);}, 280);
-                    else speak(currentWord.english);
-                }
-                if (googleTranslateTtsEnabled || merriamWebsterTtsEnabled) preloadGoogleTtsWord(words[index + 1]?.english);
-                if (words[index + 1]?.english) getWordMetadata(words[index + 1].english);
-                if (speechRecognition && autoSpeakEnabled && pronunciationCheckEnabled) {
-                    onNextSpeakEnd(() => {if(current())startListeningForWord(currentWord.english, false);});
-                }
+                reveal();
             } catch (error) {
                 if(!current())return;
-                console.error("Error fetching flashcard data:", error);
-                showMessage(`无法加载单词 "${escapeHtml(currentWord.english)}" 的详细信息。`);
-                populateFlashcard({ word: currentWord.english, syllables: currentWord.english, phonetic: '', partOfSpeech: 'N/A', chinese: currentWord.chinese, englishSentence: 'Could not load example.', chineseSentence: '无法加载例句。' });
+                console.warn("Error fetching flashcard data:", error);
+                showBasic();
             } finally {
-                if(current()){
-                    flashcardSpinner.style.display = 'none';
-                    flashcardContent.style.display = 'block';
-                }
+                clearTimeout(fallbackTimer);
             }
         };
 
-        const populateFlashcard = (data) => {
+        const populateFlashcard = (data, originalPhonetic=false) => {
             const originalWord = data.word || (words[currentFlashcardIndex]?.english) || '';
             const displayWord = formatSyllablesDisplay(data.syllables, originalWord);
             flashcardWord.innerHTML = displayWord || escapeHtml(originalWord) || '';
             if (flashcardPhonetic) {
+                document.getElementById('flashcard-ipa-origin').hidden=!originalPhonetic;
                 if (data.phonetic) {
                     flashcardPhonetic.textContent = data.phonetic;
                     flashcardPhonetic.style.display = 'inline-block';
@@ -12506,17 +13021,34 @@ shine#发光"></textarea>
             }
         };
 
-        flashcardPrevButton.addEventListener('click', () => { if (currentFlashcardIndex > 0) { currentFlashcardIndex--; showFlashcard(currentFlashcardIndex); } });
-        flashcardNextButton.addEventListener('click', () => { currentFlashcardIndex++; showFlashcard(currentFlashcardIndex); });
-        flashcardSpeakButton.addEventListener('click', () => { if (currentFlashcardIndex < words.length) speak(words[currentFlashcardIndex].english); });
+        flashcardPrevButton.addEventListener('click', () => {
+            if (!flashcardSection.inert && activeCard() && currentFlashcardIndex>0) showFlashcard(currentFlashcardIndex-1);
+        });
+        flashcardNextButton.addEventListener('click', () => {
+            if (!flashcardSection.inert && activeCard() && !flashcardNextButton.disabled) showFlashcard(currentFlashcardIndex+1);
+        });
+        flashcardSpeakButton.addEventListener('click', () => playCardWord(currentFlashcardIndex,true));
+        document.getElementById('flashcard-stop-listening').addEventListener('click',()=>{
+            if (!pronunciationAttempt?.card || !isListeningForPronunciation) return;
+            stopListeningForWord();
+            updatePronunciationUI('stopped',null,true);
+            flashcardSpeakButton.focus({preventScroll:true});
+        });
         flashcardFinishPracticeButton.addEventListener('click', () => {
+            if (leavingQuiz || flashcardSection.inert || activeDraft?.kind==='cards') return;
             if (!canContinue(practiceOwner)) return showMessage('档案已变化，请返回主页重新开始。');
             currentQuizDetails = {practiceMode:'单词拼写', mode:'spelling', source:currentQuizDetails.source ?? null};
             isTypingWithWordsMode = false;
             startQuiz();
         });
-        flashcardBackToMenuButton.addEventListener('click', () => { restartButton.click(); });
-        flashcardFinishMenuButton.addEventListener('click', () => { restartButton.click(); });
+        const leaveFlashcards=()=>{
+            if (flashcardSection.style.display!=='flex' || flashcardSection.inert || leavingQuiz) return;
+            if (activeDraft?.kind==='cards') return requestQuizLeave();
+            // 完成预习或复习时，草稿已经结束，不再询问。
+            goBackToMainMenu();
+        };
+        flashcardBackToMenuButton.addEventListener('click',leaveFlashcards);
+        flashcardFinishMenuButton.addEventListener('click',leaveFlashcards);
 
         // --- Multiple Choice Quiz Logic (MODIFIED for Performance) ---
         const startMcQuiz = async (list=words,details=currentQuizDetails) => {
@@ -12526,8 +13058,6 @@ shine#发光"></textarea>
             const questions=list.map(w=>({...w}));
             if (questions.length === 0) { showMessage('没有可供练习的单词。'); return; }
             autoSpeakEnabled = autoSpeakCheckbox.checked;
-            googleTranslateTtsEnabled = googleTtsCheckbox.checked;
-            merriamWebsterTtsEnabled = merriamWebsterTtsCheckbox.checked;
             showLoader('正在为选择题生成选项...');
 
             try {
@@ -12570,9 +13100,6 @@ shine#发光"></textarea>
             }
             words.forEach(word => { word.wasCorrect = null; word.timeTakenSeconds = 0; });
             shuffleArray(words);
-            if ((googleTranslateTtsEnabled || merriamWebsterTtsEnabled) && autoSpeakEnabled && words.length > 0) {
-                preloadGoogleTtsWords(words);
-            }
             for(const w of words){
                 w.mcOptions=[...w.mcOptions];
                 shuffleArray(w.mcOptions);
@@ -12583,7 +13110,31 @@ shine#发光"></textarea>
         };
 
 
+        function mcAudioProblem(state,message) {
+            if (state!==mcAudio || state.word.wasCorrect!==null || submittedSession) return;
+            state.pending=false;
+            const keep=activeDraft?.persisted?'返回主页可暂存。':'本机无法暂存，请留在本页重试。';
+            mcAudioNotice.textContent=message+(state.ready?' 已完整播放过，可以继续作答。':' 暂未判分，'+keep);
+        }
+        function playMcWord(manual) {
+            const word=words[currentMcQuizIndex],state=mcAudio;
+            if (!word || !practiceOwner || practiceOwner.invalidated || practiceOwner.accessLost || submittedSession ||
+                leavingQuiz || mcQuizSection.inert || mcQuizSection.style.display!=='block' || voicePaused()) return;
+            if (word.wasCorrect!==null) return speak(word.english);
+            if (!state || state.word!==word) return;
+            mcAudioNotice.textContent=state.ready?'正在重听，仍可作答。':'请听完发音再选择答案。';
+            playListeningQuestion(state,manual,{},
+                ()=>state===mcAudio && word===words[currentMcQuizIndex],
+                ()=>{
+                    mcAudioNotice.textContent='请选择听到的单词。';
+                    for (const button of mcOptionsContainer.children) button.disabled=false;
+                },message=>mcAudioProblem(state,message));
+            if (!manual) prepareUpcoming(currentMcQuizIndex);
+        }
         const showNextMcQuestion = () => {
+            mcAudio=null;
+            mcAudioNotice.textContent='';
+            stopPronunciation();
             if (currentMcQuizIndex >= words.length) { showCompletionScreen(); return; }
             const word = words[currentMcQuizIndex];
             mcProgress.textContent = `第 ${currentMcQuizIndex + 1} / ${words.length} 题`;
@@ -12601,6 +13152,7 @@ shine#发光"></textarea>
                     button.append(document.createElement('br'),hint);
                 }
                 button.className = 'mc-option-button';
+                button.disabled=true;
                 button.dataset.word = option.english;
                 mcOptionsContainer.appendChild(button);
                 button.addEventListener('click', () => {
@@ -12609,22 +13161,23 @@ shine#发光"></textarea>
             });
             if(typeof word.wasCorrect==='boolean')return revealMcAnswer(word);
             wordStartTime = performance.now();
-            if (autoSpeakEnabled) {
-                if (currentMcQuizIndex === 0 && (googleTranslateTtsEnabled || merriamWebsterTtsEnabled)) {
-                    const owner=practiceOwner;
-                    setTimeout(() => {
-                        if(owner===practiceOwner && words[currentMcQuizIndex]===word)speak(word.english);
-                    }, 280);
-                } else {
-                    speak(word.english);
-                }
-            }
-            if (googleTranslateTtsEnabled || merriamWebsterTtsEnabled) preloadGoogleTtsWord(words[currentMcQuizIndex + 1]?.english);
+            mcAudio={word,ready:false,pending:false};
+            mcAudioNotice.textContent='点击喇叭，听完发音后选择答案。';
+            if (!pauseForChangedProfile() && sharedSettingsReady && autoSpeakEnabled) playMcWord(false);
         };
         
         // 恢复已答题时只重绘反馈，不再评分、播放音效或生成新选项。
         const gradeChoice=(item,selected,sentence)=>{
-            if(submittedSession || !practiceOwner || item.wasCorrect!==null)return false;
+            if(submittedSession || leavingQuiz || !practiceOwner || item.wasCorrect!==null)return false;
+            if(sentence && (practiceOwner.invalidated || practiceOwner.accessLost || sbQuizSection.inert ||
+                sbQuizSection.style.display!=='block' || !clockWarning.hidden))return false;
+            if (!sentence) {
+                if (item!==words[currentMcQuizIndex] || mcAudio?.word!==item || !mcAudio.ready ||
+                    practiceOwner.invalidated || practiceOwner.accessLost || mcQuizSection.inert || inBackground()) return false;
+                mcAudio=null;
+                mcAudioNotice.textContent='';
+                stopPronunciation();
+            }
             item.timeTakenSeconds=(performance.now()-wordStartTime)/1000;
             item.selected=selected;
             item.wasCorrect=normalizeForCompare(selected)===normalizeForCompare(item.english);
@@ -12664,14 +13217,13 @@ shine#发光"></textarea>
             mcNextButton.focus();
         };
         
-        mcSpeakButton.addEventListener('click', () => { if (currentMcQuizIndex < words.length) speak(words[currentMcQuizIndex].english); });
+        mcSpeakButton.addEventListener('click',()=>playMcWord(true));
         mcNextButton.addEventListener('click', () => {
-            if (submittedSession || typeof words[currentMcQuizIndex]?.wasCorrect !== 'boolean') return;
+            if (submittedSession || leavingQuiz || typeof words[currentMcQuizIndex]?.wasCorrect !== 'boolean') return;
             currentMcQuizIndex++;
             showNextMcQuestion();
             checkpoint();
         });
-        mcBackToMenuButton.addEventListener('click', showCompletionScreen);
 
         // --- Typing Practice Logic ---
         const startTypingPractice = () => {
@@ -13215,6 +13767,7 @@ shine#发光"></textarea>
                 sbOptionsContainer.appendChild(btn);
             });
             if(typeof item.wasCorrect==='boolean')revealSentenceAnswer(item);
+            pauseForChangedProfile();
         };
 
         const revealSentenceAnswer=item=>{
@@ -13267,23 +13820,26 @@ shine#发光"></textarea>
 
         // Event listeners
         sbNextButton.addEventListener('click', () => {
-            if (submittedSession || typeof sbQuizData[sbCurrentIndex]?.wasCorrect !== 'boolean') return;
+            if (submittedSession || leavingQuiz || sbQuizSection.inert || !practiceOwner || practiceOwner.invalidated ||
+                practiceOwner.accessLost || sbQuizSection.style.display!=='block' || typeof sbQuizData[sbCurrentIndex]?.wasCorrect !== 'boolean') return;
+            if (sbCurrentIndex===sbQuizData.length-1) return showSbCompletion();
             sbCurrentIndex++;
             showNextSentence();
             checkpoint();
         });
-        const leaveSentencePractice=async()=>{
-            if (submittedSession) return;
+        const finishSentenceAndLeave=async()=>{
+            if (submittedSession || !practiceOwner || leavingQuiz) return;
+            if (!sbQuizData.some(item=>typeof item.wasCorrect==='boolean'))return goBackToMainMenu();
             const owner=practiceOwner;
-            await savePracticeSessionToFirestore(sbQuizData,new Date(),leaveSentencePractice);
+            await savePracticeSessionToFirestore(sbQuizData,new Date(),finishSentenceAndLeave);
             if(owner===practiceOwner && clockWarning.hidden)goBackToMainMenu();
         };
-        sbBackToMenuButton.addEventListener('click',leaveSentencePractice);
+        sbBackToMenuButton.addEventListener('click',requestQuizLeave);
 
 
         const goBackToMainMenu = () => {
             if (isSavingSession) return;
-            const discardDraft=clockWarning.hidden && !practiceOwner?.accessLost;
+            const discardDraft=clockWarning.hidden && !practiceOwner?.accessLost && !activeDraft?.profilePaused;
             void closeDraft(takeDraft(),discardDraft);
             if(worksheet)clearWorksheet();
             submittedSession = null;
@@ -13315,10 +13871,8 @@ shine#发光"></textarea>
             startButton.disabled = true;
             uploadConfirmButton.disabled = true;
             allWordsInCurrentLibrary = [];
-            audioCache.clear();
-            audioUrlCache.clear();
-            mwAudioUrlCache.clear();
-            wordMetadataCache.clear();
+            stopPronunciation(true);
+            clearDictionary();
             exampleSentenceCache.clear();
             isTypingWithWordsMode = false;
             isListeningDictationMode = readPreference('listeningDictationDefault') === 'true';
@@ -13331,7 +13885,6 @@ shine#发光"></textarea>
             isAdvancedTypingActive = false;
             document.removeEventListener('keydown', handleTypingKeyPress);
             document.removeEventListener('keydown', handleAdvancedTypingKeyPress);
-            stopListeningForWord(); // 停止发音监听，关闭麦克风
             if(isAuthReady && !historyFeed && !loadingHistory && !switchingSpace)void loadPracticeSessionsFromFirestore();
             else if(activeProfile())updateReviewCard();
             if (typeof switchHubSegment === 'function') {
@@ -14463,30 +15016,112 @@ shine#发光"></textarea>
         mcSourceRadios.forEach(radio => radio.addEventListener('change', updateMcSourceDisplay));
         randomWordCountInput.addEventListener('input', updateStartButtonState);
         selectMcWordsButton.addEventListener('click', () => openWordLibraryModal('select-mc'));
-        autoSpeakCheckbox.addEventListener('change', () => { autoSpeakEnabled = autoSpeakCheckbox.checked; debouncedSaveSettings(); });
         if (listeningDictationDefaultCheckbox) {
             listeningDictationDefaultCheckbox.checked = readPreference('listeningDictationDefault') === 'true';
             listeningDictationDefaultCheckbox.addEventListener('change', () => {
                 rememberPreference('listeningDictationDefault', listeningDictationDefaultCheckbox.checked ? 'true' : 'false');
                 isListeningDictationMode = listeningDictationDefaultCheckbox.checked;
                 updateDictationToggleUI();
-                debouncedSaveSettings();
+                queueSetting('listeningDictationDefault',listeningDictationDefaultCheckbox.checked);
             });
         }
-        googleTtsCheckbox.addEventListener('change', () => { googleTranslateTtsEnabled = googleTtsCheckbox.checked; debouncedSaveSettings(); });
-        merriamWebsterTtsCheckbox.addEventListener('change', () => { merriamWebsterTtsEnabled = merriamWebsterTtsCheckbox.checked; debouncedSaveSettings(); });
-        showExampleSentenceCheckbox.addEventListener('change', () => { showExampleSentenceEnabled = showExampleSentenceCheckbox.checked; debouncedSaveSettings(); });
+        // 口音、语速和试听只在本机生效。切换时终止旧播放和自检，保留当前输入。
+        const sourceNames={youdao:'有道词典',browser:'浏览器朗读'};
+        const previewHint=voiceResult.textContent;
+        let previewing=false;
+        function voiceHelp(typing=false) {
+            if (!sharedSettingsReady) return '共享设置尚未确认，已暂停自动朗读。可用本机音源手动重听。';
+            if (voiceSources().length) return '';
+            if (browserVoiceCheckbox.checked && (!typing || typingPrefs.browser)) return '当前仅使用浏览器朗读。';
+            if (typing) return '跟打没有可用音源，可返回主页开启有道发音。';
+            return '当前没有可用音源，请在听写前开启至少一个音源。';
+        }
+        function syncVoiceControls() {
+            for (const key of ['accent','rate']) {
+                const value=String(voicePrefs[key]);
+                for (const input of document.getElementsByName('voice-'+key)) input.checked=input.value===value;
+                typingUI(key).value=value;
+            }
+            voicePreview.disabled=!voiceSources().length && !browserVoiceCheckbox.checked;
+            voiceWarning.textContent=voiceHelp();
+            if (typingRound?.pausedAt!=null) applyTypingPrefs();
+        }
+        function changeVoiceSetting(key,value) {
+            stopPronunciation(key==='accent');
+            voicePrefs[key]=key==='rate'?voiceRate(value):(value==='uk'?'uk':'us');
+            syncVoiceControls();
+            voiceResult.textContent=previewHint;
+            if (key==='accent' && typingRound?.meta) typingRound.annotate(typingRound.meta);
+            const stored=rememberPreference('voice.'+key,String(voicePrefs[key]));
+            const notice=stored?'':'发音设置已生效，本机未能保存。';
+            if (typingRound) typingUI('pref-notice').textContent=notice;
+            else if (notice) voiceWarning.textContent=notice;
+        }
+        for (const key of ['accent','rate']) {
+            for (const input of document.getElementsByName('voice-'+key)) {
+                input.addEventListener('change',()=>{if (input.checked) changeVoiceSetting(key,input.value);});
+            }
+            typingUI(key).onchange=event=>changeVoiceSetting(key,event.target.value);
+        }
+        syncVoiceControls();
+        voicePreview.onclick=()=>{
+            if (inBackground()) return;
+            if (previewing) return stopPronunciation();
+            stopPronunciation();
+            unlockAudioContext();
+            const label=voicePrefs.accent==='uk'?'英式':'美式';
+            let detail='';
+            previewing=true;
+            voicePreview.textContent='停止试听';
+            voiceResult.textContent='正在准备'+label+'发音…';
+            pronunciation.speak('water',{...voicePrefs,sources:voiceSources(),browser:browserVoiceCheckbox.checked,manual:true,
+                started:({source,ms})=>{
+                    detail=label+' · '+sourceNames[source]+' · 起播 '+ms+' ms';
+                    voiceResult.textContent=detail;
+                },
+                stopped:()=>{
+                    previewing=false;
+                    voicePreview.textContent='试听 water';
+                    voiceResult.textContent=previewHint;
+                },
+                ended:()=>{voiceResult.textContent=detail || '试听已结束，未获取起播时间。';},
+                failed:message=>{voiceResult.textContent=message;}
+            });
+        };
+        for (const [box,key] of [[youdaoCheckbox,'voice.youdao'],[browserVoiceCheckbox,'voice.browser']]) {
+            box.addEventListener('change',()=>{
+                stopPronunciation(true);
+                voiceResult.textContent=previewHint;
+                syncVoiceControls();
+                if (!rememberPreference(key,String(box.checked))) voiceWarning.textContent='本次发音设置已生效，浏览器未能记住选择。';
+            });
+        }
+        autoSpeakCheckbox.addEventListener('change',()=>{
+            autoSpeakEnabled=autoSpeakCheckbox.checked;
+            syncVoiceControls();
+            if (syncCode) {
+                queueSetting('autoSpeak',autoSpeakEnabled);
+            } else if (!userId || !rememberPreference(localAutoSpeakKey(),String(autoSpeakEnabled))) {
+                voiceWarning.textContent+='本次发音设置已生效，浏览器未能记住选择。';
+            }
+        });
+        showExampleSentenceCheckbox.addEventListener('change', () => {
+            showExampleSentenceEnabled=showExampleSentenceCheckbox.checked;
+            queueSetting('showExampleSentence',showExampleSentenceEnabled);
+        });
         pronunciationCheckCheckbox.addEventListener('change', () => {
-            pronunciationCheckEnabled = pronunciationCheckCheckbox.checked;
-            if (!pronunciationCheckEnabled) stopListeningForWord();
-            debouncedSaveSettings();
+            if (!pronunciationCheckCheckbox.checked) return disablePronunciationCheck();
+            if (!initSpeechRecognition()) return recognitionUnavailable();
+            pronunciationDisabled=false;
+            setRecognitionStatus('');
+            pronunciationCheckEnabled=true;
         });
         if (soundEffectsCheckbox) {
             soundEffectsCheckbox.checked = soundEffectsEnabled;
             soundEffectsCheckbox.addEventListener('change', () => {
                 soundEffectsEnabled = soundEffectsCheckbox.checked;
                 rememberPreference('soundEffectsEnabled', String(soundEffectsEnabled));
-                debouncedSaveSettings();
+                queueSetting('soundEffects',soundEffectsEnabled);
             });
         }
 
@@ -15936,7 +16571,6 @@ shine#发光"></textarea>
                     const profile = visibleProfiles().find(p => p.id === item.dataset.id);
                     if (profile && profile.id !== currentProfileId) {
                         applyProfile(profile);
-                        debouncedSaveSettings();
                         renderSettingsUserList();
                         showMessage(`已切换到 <strong>${escapeHtml(profile.name)}</strong>`);
                     }
@@ -15968,7 +16602,6 @@ shine#发光"></textarea>
                             if(renamed?.id!==profileId || renamed.name!==newName)throw Error('未取得改名回执，请先刷新核对。');
                             if (base !== getUserDataPath()) return;
                             if(!await confirmProfileChange(profileId,{name:newName,archived:false}))return;
-                            if (currentProfileId === profileId) debouncedSaveSettings();
                             renderSettingsUserList();
                             showMessage(`已重命名为 "${escapeHtml(newName)}"。`);
                         } catch (e) {
@@ -15999,7 +16632,6 @@ shine#发光"></textarea>
                             if(result?.archived!==!restore)throw new Error('未获取档案更新回执。');
                             if (base !== getUserDataPath()) return;
                             if(!await confirmProfileChange(profile.id,{archived:!restore}))return;
-                            debouncedSaveSettings();
                             renderSettingsUserList();
                         } catch (error) {
                             if(base!==getUserDataPath())return;
@@ -16012,10 +16644,13 @@ shine#发光"></textarea>
         };
 
         const showSettingsModal = () => {
+            syncVoiceControls();
             renderSettingsUserList();
             settingsModal.style.display = 'flex';
         };
         const hideSettingsModal = () => {
+            if (previewing) stopPronunciation();
+            voiceResult.textContent=previewHint;
             settingsModal.style.display = 'none';
         };
         settingsGearButton.addEventListener('click', showSettingsModal);
@@ -16472,7 +17107,7 @@ shine#发光"></textarea>
                 else if (settingsModal.style.display === 'flex') hideSettingsModal();
                 else if (analysisModal.style.display === 'flex') hideAnalysisPanel();
                 else if (wordLibraryModal.style.display === 'flex') modalCloseButton.click();
-                else if (messageDialog.style.display === 'flex') messageDialog.style.display = 'none';
+                else if (messageOpen()) dismissMessage();
             }
         });
 

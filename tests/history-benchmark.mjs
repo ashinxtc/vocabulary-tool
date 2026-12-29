@@ -104,7 +104,7 @@ async function measure(size){
         return {size,loadMs,saveMs,homeMs,wrongMs,mounted,otherMs,changeMs,baseMiB:memory(startHeap),loadMiB:memory(loadedHeap),
             panelMiB:memory(panelHeap),initial,saved,returned,synced,otherProfile,changed,metadata};
     }finally{
-        run('detachSyncListeners();leaderboardUnsubscribe?.();clearTimeout(saveSettingsDebounce)');
+        run('detachSyncListeners();leaderboardUnsubscribe?.()');
         for(const close of dispose)close();
     }
 }

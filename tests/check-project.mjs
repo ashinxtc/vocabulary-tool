@@ -9,7 +9,7 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const files=[
     'index.html','index-old.html','index20260605.html','智能英语单词默写工具0802增加重命名功能.html',
     'KB_United_States.svg.png','CNAME','learning-data.mjs','practice-input.mjs','practice-history.mjs',
-    'practice-store.mjs','office-input.mjs','vocabulary-import.mjs','library-picker.mjs',
+    'practice-store.mjs','office-input.mjs','vocabulary-import.mjs','library-picker.mjs','pronunciation.mjs',
     'vendor/jszip-3.10.1.min.js','vendor/jszip-LICENSE.txt','vendor/pako-LICENSE.txt',
     'package.json','package-lock.json','functions/package.json','functions/package-lock.json',
     'functions/index.js','functions/access.js','functions/import-vocabulary.js','firebase.json','firestore.rules',
