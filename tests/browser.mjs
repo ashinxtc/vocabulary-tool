@@ -27,6 +27,11 @@ const read=name=>readFileSync(name,'utf8');
 const sdk=name=>read('node_modules/firebase/'+name+'.js').replaceAll(sdkSource,'/');
 function localPage(port,authHost){
     const html=read('index.html')
+        // 仅在测试副本中替换练习模块的时钟。Firestore 和其他模块仍用真实时间校验服务端时间戳。
+        .replace('<script type="module">', `$&
+            let Date=window.Date;
+            window.setPracticeClock=clock=>{Date=clock};
+        `)
         .replace(/<link [^>]*fonts\.(googleapis|gstatic)\.com[^>]*>/g,'')
         .replace('https://cdn.jsdelivr.net/npm/chart.js@4','/chart.js')
         .replace(/https:\/\/github.com\/[^"]*KB_United_States[^"]*/g,'/keyboard.png')

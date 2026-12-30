@@ -312,6 +312,27 @@ const typeValue=(el,win,value)=>{
     input.dispatchEvent(new win.InputEvent('input',{bubbles:true}));
 };
 
+// 仅接管一秒的反馈延迟。额外保留过期回调，以模拟切题时已经排队的浏览器事件。
+function feedbackTimer(win){
+    const timers=new Map(),schedule=win.setTimeout.bind(win),cancel=win.clearTimeout.bind(win);
+    win.setTimeout=(fn,ms,...args)=>{
+        if(ms!==1000)return schedule(fn,ms,...args);
+        const key=Symbol();
+        timers.set(key,fn);
+        return key;
+    };
+    win.clearTimeout=key=>{if(!timers.delete(key) && typeof key!=='symbol')cancel(key)};
+    const current=()=>{
+        assert.equal(timers.size,1);
+        return [...timers.values()][0];
+    };
+    return {current,empty:()=>assert.equal(timers.size,0),fire(){
+        const fn=current();
+        timers.clear();
+        fn();
+    }};
+}
+
 test('看词打字未完成不计错，快速连打不吞下一遍首字母，提前退出只结算完成遍次',async t=>{
     const {init,run,writes,el,win,sessions}=app(t);await init();
     const prior=structuredClone(sessions);
@@ -358,10 +379,11 @@ test('跟打重试只在最终正确时计一次，保留旧错题、正式分�
         assert.equal(el('chinese-prompt').querySelector('.current').textContent,'c');
         assert.equal(run('wordStartTime'),initial);
     }
+    const timer=feedbackTimer(win);
     typeValue(el,win,'cat');
     assert.equal(el('chinese-prompt').querySelectorAll('.done').length,3);
     assert.equal(run('score'),1);
-    await new Promise(resolve=>setTimeout(resolve,220));
+    timer.fire();
     await turn();
     assert.equal(writes.length,1);
     assert.deepEqual([writes[0].mode,writes[0].source,writes[0].score,writes[0].totalWords],['typing-words','review',1,1]);
@@ -905,8 +927,9 @@ test('跟打可先输入，延迟音标仅请求一次，返回时不会清空�
     assert.equal(target.querySelector('.typing-letter.current').textContent,'b');
     assert.equal(target.querySelector('.syllable-start'),null);
     assert.equal(el('next-button').style.display,'none');
+    const timer=feedbackTimer(win);
     typeValue(el,win,'zebra');
-    await new Promise(resolve=>setTimeout(resolve,220));
+    timer.fire();
     assert.match(el('progress').textContent,/第 2\/5 遍/);
     assert.equal(el('chinese-prompt').querySelector('.typing-phonetic-badge').textContent,'/mock/');
     await run('showCompletionScreen()');
@@ -2232,10 +2255,13 @@ test('时间回拨时两遍跟打均保留，重复重试不改成绩，校准�
     const {run,el,win,writes,sessions}=await open();
     const prior=structuredClone(sessions);
     await run("wordMetadataCache.set('cat',{});typingWordsRepetitionCount=2;words=[{english:'cat',chinese:'猫'}];launchHubExercise('library','typing-words')");
+    const timer=feedbackTimer(win);
     typeValue(el,win,'cat');
+    const stale=timer.current();
     const restore=rewindPageClock(win);
     typeValue(el,win,'cat');
-    await new Promise(resolve=>setTimeout(resolve,225));await turn();
+    stale();assert(el('clock-warning').hidden);
+    timer.fire();await turn();
     const [[id,draft]]=drafts;
     assert.equal(draft.summary.answered,2);
     assert.deepEqual(draft.steps.slice(1).map(s=>s.wasCorrect),[true,true]);
@@ -4360,10 +4386,12 @@ test('隐藏跟打页面拦截迟到的播完、快捷重听和下一题，返�
     await run("words=[{english:'cat',chinese:'猫'},{english:'owl',chinese:'鸟'}];launchHubExercise('library','typing-words')");
     const old=f.played[0];old.readyState=4;old.onplaying();const late=old.onended;
     typeValue(el,win,'cat');setVisibility(win,true);late();
-    el('speak-again-button').click();await new Promise(resolve=>setTimeout(resolve,220));
+    el('speak-again-button').click();await new Promise(resolve=>setTimeout(resolve,1100));
     assert.equal(run('currentWordIndex'),0);assert.equal(f.played.length,1);assert.equal(starts,0);
     assert.equal(writes.length,0);
     setVisibility(win,false);setVisibility(win,false);
+    assert.equal(run('currentWordIndex'),0);assert.equal(f.played.length,1);
+    await new Promise(resolve=>setTimeout(resolve,1100));
     assert.equal(run('currentWordIndex'),1);assert.equal(f.played.length,2);
     playToEnd(f.played[1]);assert.equal(starts,1);
     typeValue(el,win,'o');setVisibility(win,true);setVisibility(win,false);
@@ -5033,13 +5061,16 @@ test('跟打打错自动清空仍可暂存，完成首遍的延迟切题不能�
         typeValue(p.el,p.win,'x');p.el('back-to-menu-button').click();assert(p.el('quiz-leave').open);
         await saveAndLeave(p);assert.equal(drafts.get(id).steps[0].typingStats.bad,1);
         const q=await open();await resumeListening(q);
+        const timer=feedbackTimer(q.win);
         typeValue(q.el,q.win,'cat');
+        const stale=timer.current();
         if(modal==='leave')q.el('back-to-menu-button').click();
         else q.run("showMessage('暂停提示')");
-        await new Promise(r=>setTimeout(r,230));
-        assert(q.run('typingRound.advancePending'));assert.equal(q.run('currentWordIndex'),0);
+        timer.empty();stale();await turn();assert.equal(q.run('currentWordIndex'),0);
         assert.equal(drafts.get(id).summary.answered,1);assert.equal(q.writes.length,0);
         q.el(modal==='leave'?'leave-continue':'message-dialog-close-button').click();
+        stale();assert.equal(q.run('currentWordIndex'),0);
+        timer.fire();
         assert.equal(q.run('currentWordIndex'),1);
         q.el('back-to-menu-button').click();await saveAndLeave(q);
         const saved=drafts.get(id);
@@ -5725,6 +5756,110 @@ async function startSentencePair(p){
     return startListenQuiz(p,'sentence-blank');
 }
 const pickSentence=(page,word)=>[...page.el('sb-options-container').children].find(b=>b.textContent===word).click();
+
+function giveAnswer(p,mode,word){
+    if(mode==='mcq')return chooseMc(p,word);
+    if(mode==='sentence')return pickSentence(p,word);
+    typeValue(p.el,p.win,word);
+    if(mode!=='typing-words')p.el('check-button').click();
+}
+
+for(const [mode,prefix] of [['spelling',''],['dictation',''],['typing-words',''],['mcq','mc-'],['sentence','sb-']]){
+    test(mode+' 答对先保留反馈一秒，前后台与暂停不跳题，最后一题按原编号只结算一次',async t=>{
+        const {open,drafts}=localDraftFixture(t);
+        const p=await open(),{el,run,win}=p,prior=structuredClone(p.sessions);
+        run("typingWordsRepetitionCount=1;wordMetadataCache.set('cat',{});wordMetadataCache.set('owl',{})");
+        const id=mode==='sentence'?await startSentencePair(p):await startListenQuiz(p,mode);
+        const timer=feedbackTimer(win);
+        const index=()=>run('draftPosition(activeDraft.kind)');
+        giveAnswer(p,mode,'cat');
+        const stale=timer.current();
+        await turn();
+        assert.equal(index(),0);
+        assert(el(prefix+'feedback').classList.contains('correct'));
+        assert.equal(drafts.get(id).summary.answered,1);
+        assert.equal(drafts.get(id).steps[1].wasCorrect,true);
+        assert.deepEqual(p.sessions,prior);
+        setVisibility(win,true);timer.empty();stale();
+        win.dispatchEvent(new win.Event('pagehide'));
+        setVisibility(win,false);timer.empty();
+        win.dispatchEvent(new win.Event('pageshow'));
+        setVisibility(win,false);
+        stale();assert.equal(index(),0);
+        const beforePause=timer.current();
+        if(mode==='typing-words'){
+            assert.equal(run('typingStartedAt'),null);
+            el('typing-pause').click();assert(!el('typing-break').hidden);
+            timer.empty();beforePause();assert.equal(index(),0);
+            el('typing-resume').click();assert.equal(run('typingStartedAt'),null);
+        }else{
+            el(prefix+'back-to-menu-button').click();assert(el('quiz-leave').open);
+            timer.empty();beforePause();assert.equal(index(),0);
+            el('leave-continue').click();
+        }
+        beforePause();assert.equal(index(),0);
+        timer.fire();assert.equal(index(),1);
+        await turn();assert.deepEqual(p.sessions,prior);
+        assert.equal(drafts.get(id).summary.index,1);
+        giveAnswer(p,mode,'owl');
+        assert(el(prefix+'feedback').classList.contains('correct'));
+        const last=timer.current();
+        assert.equal(p.writes.length,0);
+        timer.fire();last();await turn();await turn();
+        assert.deepEqual(p.writes.map(r=>[r.score,r.totalWords,Array.from(r.sessionWords,w=>w.english)]),[[2,2,['cat','owl']]]);
+        assert.equal(p.sessions[0].id,id);
+        assert.deepEqual(p.sessions.slice(1),prior);
+        assert.equal(drafts.size,0);timer.empty();
+    });
+}
+
+test('答错保留解析，跳过跟拼不倒计时，完成跟拼后自动继续且保留首次判错',async t=>{
+    for(const [mode,prefix] of [['spelling',''],['dictation',''],['mcq','mc-'],['sentence','sb-']]){
+        const {open}=localDraftFixture(t);
+        const p=await open(),{el,win}=p;
+        if(mode==='sentence')await startSentencePair(p);else await startListenQuiz(p,mode);
+        const timer=feedbackTimer(win);
+        giveAnswer(p,mode,'river');timer.empty();
+        assert(el(prefix+'feedback').classList.contains('incorrect'));
+        if(mode==='dictation'){
+            typeValue(el,win,'cat');
+            timer.fire();
+        }else{
+            if(mode==='spelling')el('correction-skip-link').click();
+            timer.empty();el(prefix+'next-button').click();
+        }
+        assert.equal(p.run('draftPosition(activeDraft.kind)'),1);
+        giveAnswer(p,mode,'owl');
+        const last=timer.current();
+        el(prefix+'next-button').click();last();timer.empty();
+        await turn();await turn();
+        assert.deepEqual(p.writes.map(r=>[r.score,Array.from(r.sessionWords,w=>w.wasCorrect)]),[[1,[false,true]]]);
+    }
+});
+
+test('手动提前下一题、重听、跨场次恢复反馈均不会让旧倒计时跳题或提交草稿',async t=>{
+    const {open,drafts}=localDraftFixture(t);
+    const p=await open(),{el,win}=p;
+    const id=await startListenQuiz(p,'spelling',listenPair,false);
+    const timer=feedbackTimer(win);
+    giveAnswer(p,'spelling','cat');
+    const old=timer.current();
+    let ended;
+    win.HTMLMediaElement.prototype.play=async function(){this.onplaying?.();ended=this.onended};
+    el('speak-again-button').click();timer.empty();old();
+    assert.equal(p.run('currentWordIndex'),0);ended();
+    const replay=timer.current();
+    el('back-to-menu-button').click();await saveAndLeave(p);timer.empty();
+    assert.equal(drafts.get(id).summary.answered,1);
+    await resumeListening(p);replay();timer.empty();
+    assert.equal(p.run('currentWordIndex'),0);
+    assert.equal(p.run('activeDraft.id'),id);
+    el('next-button').click();
+    giveAnswer(p,'spelling','owl');old();replay();
+    assert.equal(p.writes.length,0);timer.fire();await turn();await turn();
+    assert.equal(p.sessions[0].id,id);
+    assert.deepEqual(p.writes.map(r=>r.score),[2]);
+});
 
 test('句子填空首题、判分反馈和空白下一题可暂存，原题原选项只按原编号结算一次',async t=>{
     const {open,drafts,pending}=localDraftFixture(t);

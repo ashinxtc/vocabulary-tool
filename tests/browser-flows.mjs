@@ -1695,14 +1695,12 @@ async function checkReleaseP2(open,store,auth){
         await p.setViewportSize({width:320,height:680});
         const [{id}]=(await summary(p)).items;
         await p.keyboard.type('cat');
-        // 只替换单个测试标签页的 Date，系统时间和模拟器时间不变。
+        // 仅回拨本页的练习时钟，不改全局 Date，避免污染 SDK 对并发到达的快照的校验。
         await p.evaluate(()=>{
-            const Original=window.Date;
-            window.restoreTestClock=()=>{window.Date=Original};
-            window.Date=class extends Original{
-                constructor(...args){if(args.length)super(...args);else super(Original.now()-60000)}
-                static now(){return Original.now()-60000}
-            };
+            window.setPracticeClock(class extends Date{
+                constructor(...args){if(args.length)super(...args);else super(Date.now()-60000)}
+                static now(){return Date.now()-60000}
+            });
         });
         await p.keyboard.type('cat');await show(p,'clock-retry');await show(p,'clock-later');
         assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -1712,7 +1710,7 @@ async function checkReleaseP2(open,store,auth){
         assert.deepEqual(state.items.map(d=>[d.id,d.answered,d.total]),[[id,2,2]]);
         assert.deepEqual(state.queued,[]);
         assert.deepEqual(await history(store,uid),prior);
-        await p.evaluate(()=>window.restoreTestClock());
+        await p.evaluate(()=>window.setPracticeClock(Date));
         await p.locator('#clock-retry').press('Enter');await show(p,'score-display');
         assert.equal(await p.locator('#clock-warning').isVisible(),false);
         await empty(p);
@@ -3069,6 +3067,44 @@ async function checkVoiceSafety(open,store,auth) {
         await click(p,'settings-close-button');
     };
 
+    {
+        const {p,uid}=await person('答对自动继续');
+        await p.setViewportSize({width:390,height:844});
+        await onlyYoudao(p);
+        await start(p,'cat#猫\nowl#猫头鹰','spelling');
+        const [{id}]=(await readPracticeDrafts(p)).items;
+        await p.evaluate(()=>{
+            window.feedbackTimes=[];
+            const feedback=document.getElementById('feedback');
+            const observer=new MutationObserver(()=>{
+                const visible=feedback.classList.contains('correct') && !!feedback.textContent && !!feedback.getClientRects().length;
+                const samples=window.feedbackTimes;
+                if(visible!==(samples.length%2===1))samples.push(performance.now());
+            });
+            observer.observe(document.getElementById('quiz-section'),{attributes:true,childList:true,subtree:true});
+        });
+        const order=[];
+        for(let i=0;i<2;i++){
+            const prompt=await p.locator('#chinese-prompt').textContent();
+            assert(['猫','猫头鹰'].includes(prompt));
+            const word=prompt==='猫'?'cat':'owl';
+            order.push(word);
+            await answer(p,word);
+            await p.locator('#feedback.correct').filter({hasText:'正确'}).waitFor();
+            if(!i)await isText(p,'progress','第 2 / 2 题');
+            else await show(p,'score-display');
+        }
+        const samples=await p.evaluate(()=>window.feedbackTimes);
+        assert.equal(samples.length,4);
+        const durations=[1,3].map(i=>Math.round(samples[i]-samples[i-1]));
+        for(const ms of durations)assert(ms>=900 && ms<3000,'正确反馈停留 '+ms+'ms');
+        assert.deepEqual(order.slice().sort(),['cat','owl']);
+        const records=await history(store,uid);
+        assert.deepEqual([...records].map(([key,row])=>[key,row.score,row.totalWords,row.sessionWords.map(w=>w.english)]),[[id,2,2,order]]);
+        await until(async()=>(await readPracticeDrafts(p)).items.length===0,'自动完成后清除对应草稿');
+        await p.context().close();
+        console.log('PASS 窄屏拼写两题无需下一题按钮，原编号只结算一次，反馈毫秒 '+durations.join('/'));
+    }
     // 发音复查 P1，实际点击并核对本机草稿和模拟库的原件
     const prepareVoiceReview=async name=>{
         const {p,uid,ref,profiles}=await person(name);
@@ -3134,7 +3170,7 @@ async function checkVoiceSafety(open,store,auth) {
         const {p,reload,checkDraft,checkResult}=await prepareVoiceReview('切换后暂存');
         await start(p,'cat#猫\nowl#猫头鹰');
         const [{id}]=(await readPracticeDrafts(p)).items;
-        const first=await heard(p,0);await answer(p,first);await click(p,'next-button');
+        const first=await heard(p,0);await answer(p,first);
         const second=await heard(p,1);
         await reload();await p.evaluate(()=>window.rejectAudio=true);
         await p.locator('.resume-draft').click();await show(p,'dictation-help');
@@ -3184,7 +3220,8 @@ async function checkVoiceSafety(open,store,auth) {
             await p.evaluate(()=>window.rejectAudio=false);await click(p,'mc-speak-button');
             const word=await heard(p,n);
             assert.equal(await p.locator('#mc-options-container button:enabled').count(),4);
-            await options.filter({hasText:word}).click();await click(p,'mc-next-button');
+            await options.filter({hasText:word}).click();
+            await show(p,'mc-feedback');
             return word;
         };
         await failed();await checkDraft(id,0);
@@ -3530,7 +3567,7 @@ async function checkVoiceSafety(open,store,auth) {
             Object.defineProperty(document,'hidden',{value:true,configurable:true});
             document.dispatchEvent(new Event('visibilitychange'));
         });
-        await pause(650);
+        await pause(1200);
         assert.deepEqual(await p.evaluate(()=>[window.plays.length,window.mic]),[1,[['start',false],['abort',false]]]);
         assert.equal((await history(store,uid)).size,0);
         await p.evaluate(()=>{
@@ -3974,7 +4011,7 @@ async function checkLeaveAndSharedSettings({open,store,person,one,start,listen,h
         const id=await keep(p,'sb-back-to-menu-button',uid,before,'sentence');
         await resume(p,'sb-options-container');await isText(p,'sb-progress','第 2 / 2 题');
         assert.deepEqual(await options.allTextContents(),order);assert.equal(calls.length,1);
-        await options.filter({hasText:calls[0][1]}).click();await click(p,'sb-next-button');await show(p,'sb-completion');
+        await options.filter({hasText:calls[0][1]}).click();await show(p,'sb-completion');
         const row=await completed(p,uid,before,id);
         assert.deepEqual([row.mode,row.score,row.totalWords],['sentence-blank',1,2]);
         assert.deepEqual(row.sessionWords.map(w=>w.wasCorrect),[false,true]);
