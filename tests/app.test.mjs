@@ -406,20 +406,21 @@ test('跟打朗读按题播放，迟到的语音结束事件不触发下一题�
     assert.deepEqual(spoken.map(x=>x.text),['cat']);
     typeValue(el,win,'cat');
     typeValue(el,win,'o');
-    assert.deepEqual(spoken.map(x=>x.text),['cat','owl']);
+    assert.deepEqual(spoken.map(x=>x.text),['cat','cat','owl']);
     spoken[0].onerror();
+    spoken[1].onstart();spoken[1].onend();
     assert.equal(starts,0);
-    spoken[1].onstart();
-    spoken[1].onend();
+    spoken[2].onstart();
+    spoken[2].onend();
     assert.equal(starts,1);
     assert.equal(run('pronunciationTarget'),'owl');
     el('speak-again-button').click();
     assert.equal(win.document.activeElement,el('english-input'));
     assert.equal(el('english-input').value,'o');
-    assert.deepEqual(spoken.map(x=>x.text),['cat','owl','owl']);
+    assert.deepEqual(spoken.map(x=>x.text),['cat','cat','owl','owl']);
     typeValue(el,win,'owl');
     await run('showCompletionScreen()');
-    spoken[2].onend();
+    spoken[3].onend();spoken[4].onend();
     assert.equal(starts,1);
     assert.equal(writes.length,1);
 });
@@ -651,6 +652,7 @@ test('暂停保留输入并冻结跟打、单题和草稿计时，回车恢复�
 
 test('跟打朗读间隔、例句和音效偏好保存在本机，重置后跟随原设置，暂停时停止监听',async t=>{
     const {init,run,writes,el,win}=app(t);await init();
+    el('answer-replay-checkbox').click();
     const spoken=[];
     win.speechSynthesis={cancel(){},speak(u){spoken.push(u.text)}};
     win.SpeechSynthesisUtterance=class {constructor(text){this.text=text}};
@@ -3904,6 +3906,7 @@ test('禁止浏览器朗读、自动播放受限或设备报错时不启动麦�
 test('跟打未等词典就开始播放，只读首遍时下一遍不补播旧词，连续重听、暂停、换身份均清理旧事件',async t=>{
     const f=voiceFixture(),page=app(t),{win,el,init,run,writes}=page;
     await init();
+    el('answer-replay-checkbox').click();
     win.Audio=f.view.Audio;
     const pending=Promise.withResolvers(),urls=[];
     win.fetch=async(url,opts)=>{if(opts.body)return {ok:true,json:async()=>({success:true,data:[]})};urls.push(url);return pending.promise};
@@ -4120,9 +4123,11 @@ test('英式跟打暂停换音保留半词、原统计和草稿编号，朗读�
     assert(f.clips.some(a=>a.src.endsWith('audio=tea&type=1')));
     el('speak-again-button').click();
     assert.match(f.played[1].src,/water&type=1$/);assert.equal(f.played[1].playbackRate,1.2);
-    typeValue(el,win,'water');typeValue(el,win,'t');await turn();
+    typeValue(el,win,'water');
+    assert.match(f.played[2].src,/water&type=1$/);assert.equal(f.played[2].playbackRate,1.2);
+    typeValue(el,win,'t');await turn();
     assert.equal(run('activeDraft.id'),id);assert.equal(drafts.get(id).steps[0].input,'t');
-    assert.match(f.played[2].src,/tea&type=1$/);
+    assert.match(f.played[3].src,/tea&type=1$/);
     typeValue(el,win,'tea');await run('showCompletionScreen()');await turn();
     assert.equal(sessions[0].id,id);assert.deepEqual(sessions.slice(1),prior);
     assert.deepEqual(writes.map(w=>[w.score,w.totalWords]),[[2,2]]);
@@ -4341,11 +4346,14 @@ test('盲默切换立即取消旧音频与自检，下一题遵守关闭的自�
     el('dictation-mode-toggle-btn').click();assert.equal(stops,1);
     assert.equal(run('autoSpeakEnabled'),false);
     for(let i=0;i<2;i++){
-        typeValue(el,win,run('words[currentWordIndex].english'));
+        assert.equal(f.played.length,2+i);
+        const expected=run('words[currentWordIndex].english');
+        typeValue(el,win,expected);
         el('english-input').dispatchEvent(new win.KeyboardEvent('keyup',{key:'Enter',bubbles:true}));
+        assert.equal(f.played.at(-1).src,youdaoUrl(expected));
         if(i===0)el('next-button').click();
     }
-    assert.equal(f.played.length,2);await run('showCompletionScreen()');
+    assert.equal(f.played.length,4);await run('showCompletionScreen()');
     assert.deepEqual(writes.map(r=>[r.mode,r.score,...r.sessionWords.map(w=>w.answerMode)]),[['spelling',2,'spelling','spelling']]);
 });
 
@@ -4385,17 +4393,19 @@ test('隐藏跟打页面拦截迟到的播完、快捷重听和下一题，返�
     run("speechRecognition=mic;pronunciationCheckEnabled=true;typingPrefs.read='each';typingWordsRepetitionCount=1;wordMetadataCache.set('cat',{});wordMetadataCache.set('owl',{})");
     await run("words=[{english:'cat',chinese:'猫'},{english:'owl',chinese:'鸟'}];launchHubExercise('library','typing-words')");
     const old=f.played[0];old.readyState=4;old.onplaying();const late=old.onended;
-    typeValue(el,win,'cat');setVisibility(win,true);late();
+    typeValue(el,win,'cat');assert.equal(f.played.length,2);
+    const stale=f.played[1].onended;setVisibility(win,true);late();stale();
+    assert(f.played[1].paused);
     el('speak-again-button').click();await new Promise(resolve=>setTimeout(resolve,1100));
-    assert.equal(run('currentWordIndex'),0);assert.equal(f.played.length,1);assert.equal(starts,0);
+    assert.equal(run('currentWordIndex'),0);assert.equal(f.played.length,2);assert.equal(starts,0);
     assert.equal(writes.length,0);
     setVisibility(win,false);setVisibility(win,false);
-    assert.equal(run('currentWordIndex'),0);assert.equal(f.played.length,1);
+    assert.equal(run('currentWordIndex'),0);assert.equal(f.played.length,2);
     await new Promise(resolve=>setTimeout(resolve,1100));
-    assert.equal(run('currentWordIndex'),1);assert.equal(f.played.length,2);
-    playToEnd(f.played[1]);assert.equal(starts,1);
+    assert.equal(run('currentWordIndex'),1);assert.equal(f.played.length,3);
+    playToEnd(f.played[2]);assert.equal(starts,1);
     typeValue(el,win,'o');setVisibility(win,true);setVisibility(win,false);
-    assert.equal(el('english-input').value,'o');assert.equal(f.played.length,2);
+    assert.equal(el('english-input').value,'o');assert.equal(f.played.length,3);
     typeValue(el,win,'owl');await run('showCompletionScreen()');
     assert.deepEqual(writes.map(s=>[s.totalWords,s.score]),[[2,2]]);
 });
@@ -5328,7 +5338,7 @@ test('跨页归档打断听写和四选一，旧音频、重听、选项和输�
             assert.equal(el('english-input').value,'ow');
         }
         next.click();
-        assert.equal(voice.played.length,2);assert.equal(mics.length,mc?0:1);
+        assert.equal(voice.played.length,mc?2:3);assert.equal(mics.length,mc?0:1);
         assert.equal(run('words[1].wasCorrect'),null);assert.equal(run('score'),1);
         await saveAndLeave(p);
         assert.deepEqual(p.sessions,p.old);assert.deepEqual([p.writes.length,pending.size],[0,0]);
@@ -5857,6 +5867,7 @@ test('手动提前下一题、重听、跨场次恢复反馈均不会让旧倒�
     el('next-button').click();
     giveAnswer(p,'spelling','owl');old();replay();
     assert.equal(p.writes.length,0);timer.fire();await turn();await turn();
+    assert.equal(p.writes.length,0);ended();await turn();await turn();
     assert.equal(p.sessions[0].id,id);
     assert.deepEqual(p.writes.map(r=>r.score),[2]);
 });
@@ -6206,8 +6217,9 @@ test('听写卡片只接受一次真实按键，输入法、重复、已拦截�
     assert(!el('check-button').disabled);
     p.type('cat');el('check-button').click();await turn();
     assert.equal(run('words[0].wasCorrect'),true);
+    assert.equal(voice.played.length,5);assert.equal(voice.played.at(-1).src,youdaoUrl('cat'));
     assert(!badge.isConnected);badge.click();press('Enter');
-    assert.equal(voice.played.length,4);assert.equal(run('currentWordIndex'),0);
+    assert.equal(voice.played.length,5);assert.equal(run('currentWordIndex'),0);
     assert.deepEqual(sessions,old);assert.equal(writes.length,0);
 });
 
@@ -6256,6 +6268,158 @@ test('连续练习与续练分别标注发音自检范围，恢复后无自检�
 // 短语与句子只改变播放方案，练习、识别和草稿仍对应完整原题。
 const phraseSample='be no worse off';
 const clipWord=a=>new URL(a.src).searchParams.get('audio');
+
+test('答后重读独立于出题朗读，错词只读标准答案，完成跟拼沿用首次判错和原草稿编号',async t=>{
+    const p=await selfCheckFixture(t),{el,win,voice,mics,drafts,writes}=p;
+    const id=await startListenQuiz(p,'spelling',[listenPair[0]],false);
+    assert(el('answer-replay-checkbox').checked && el('typing-answer-replay').checked);
+    const timer=feedbackTimer(win);
+    el('check-button').click();assert.equal(voice.played.length,0);
+    giveAnswer(p,'spelling','car');timer.empty();
+    assert.equal(voice.played.length,1);assert.equal(clipWord(voice.played[0]),'cat');
+    p.play();p.type('ca');assert.equal(voice.played.length,1);
+    p.type('cat');assert.equal(voice.played.length,2);assert.equal(clipWord(voice.played[1]),'cat');
+    await turn();
+    const draft=drafts.get(id);
+    assert.deepEqual([draft.summary.answered,draft.steps[1].wasCorrect,draft.steps[0].correcting],[1,false,false]);
+    p.play();assert.equal(mics.length,0);assert.equal(writes.length,0);
+    timer.fire();await turn();await turn();
+    assert.deepEqual(writes.map(r=>[r.score,r.totalWords,r.sessionWords[0].english]),[[0,1,'cat']]);
+    assert.equal(p.sessions[0].id,id);assert.deepEqual(p.sessions.slice(1),p.old);
+    assert.doesNotMatch(JSON.stringify(writes),/answerReplay|answerPlayback|\bcar\b/);
+});
+
+test('答后重读等长短语最后一段结束，保留首遍自检，迟到事件不重复切题或保存',async t=>{
+    const p=await selfCheckFixture(t),{el,win,voice,mics,writes}=p;
+    const id=await startListenQuiz(p,'dictation',[{english:phraseSample,chinese:'情况不会更糟'},listenPair[1]]);
+    const last=()=>voice.played.at(-1),timer=feedbackTimer(win);
+    last().onerror();last().onerror();
+    for(const part of ['be','no','worse off']){assert.equal(clipWord(last()),part);p.play();}
+    p.say(mics[0],phraseSample);mics[0].onend();
+    giveAnswer(p,'dictation',phraseSample);
+    assert.match(el('pronunciation-feedback').textContent,/发音正确/);
+    const late=last().onended;
+    for(const part of ['be','no','worse off']){
+        assert.equal(clipWord(last()),part);
+        if(part==='be')timer.fire();
+        assert.equal(p.run('currentWordIndex'),0);assert.equal(mics.length,1);
+        p.play();await turn();
+    }
+    assert.equal(clipWord(last()),'owl');late();
+    assert.equal(p.run('currentWordIndex'),1);assert.equal(writes.length,0);
+    p.play();giveAnswer(p,'dictation','owl');p.play();timer.fire();await turn();late();await turn();
+    assert.equal(mics.length,2);assert.equal(p.sessions[0].id,id);
+    assert.deepEqual(writes.map(r=>[r.totalWords,r.score,r.sessionWords[0].english]),[[2,2,phraseSample]]);
+});
+
+test('答后重读按实际命中的同义词播放，跳过纠错、选择题与句子填空不额外发音',async t=>{
+    const p=await selfCheckFixture(t);
+    await p.run("autoSpeakCheckbox.checked=false;launchReviewMode('spelling',[{english:'big',chinese:'大的',accepted:['big','large']}])");
+    giveAnswer(p,'spelling','large');assert.equal(clipWord(p.voice.played[0]),'large');
+    p.play();p.el('next-button').click();await turn();await turn();
+    assert.equal(p.writes[0].sessionWords[0].english,'large');
+    for(const mode of ['mcq','sentence','spelling']){
+        const q=await selfCheckFixture(t);
+        if(mode==='sentence')await startSentencePair(q);else await startListenQuiz(q,mode,listenPair,mode==='mcq');
+        if(mode==='mcq')q.play();
+        giveAnswer(q,mode,mode==='spelling'?'bad':'cat');
+        if(mode==='spelling'){q.play();q.el('correction-skip-link').click();}
+        assert.equal(q.voice.played.length,mode==='sentence'?0:1);
+    }
+});
+
+test('答后重读不抢跟打输入，重复按错不叠音，正确后立即打下一词不中断首字母',async t=>{
+    const p=await selfCheckFixture(t),{el,voice,mics}=p;
+    p.run("typingPrefs.read='manual'");
+    await startListenQuiz(p,'typing-words',listenPair,false);
+    p.type('x');const wrong=voice.played[0];assert.equal(clipWord(wrong),'cat');
+    wrong.readyState=4;wrong.onplaying();const late=wrong.onended;
+    await new Promise(r=>setTimeout(r,340));
+    p.type('z');assert.equal(voice.played.length,1);
+    await new Promise(r=>setTimeout(r,340));
+    p.type('cat');assert.equal(voice.played.length,2);
+    const end=voice.played[1].onended;
+    p.type('o');late();end();await turn();
+    assert.equal(p.run('currentWordIndex'),1);assert.equal(el('english-input').value,'o');
+    assert.equal(mics.length,0);assert.equal(voice.played.length,2);
+    el('typing-pause').click();el('typing-answer-replay').click();
+    assert(!el('answer-replay-checkbox').checked);
+    assert.equal(p.win.localStorage.getItem('voice.answerReplay'),'false');
+    el('typing-resume').click();p.type('owl');assert.equal(voice.played.length,2);
+    await p.run('showCompletionScreen()');assert.equal(p.writes[0].score,2);
+});
+
+test('答后重读失效、播放器无响应、双音源关闭或同步偏好未确认时均可自动完成',async t=>{
+    for(const fault of ['error','blocked','pending','stalled','off','unconfirmed']){
+        const p=await selfCheckFixture(t),{win,run,voice}=p;
+        if(fault==='off')run(noSources);
+        if(fault==='unconfirmed')run('sharedSettingsReady=false');
+        const id=await startListenQuiz(p,'spelling',[listenPair[0]],false);
+        const timer=feedbackTimer(win),schedule=win.setTimeout.bind(win),limits=new Map();
+        win.setTimeout=(fn,ms,...args)=>{
+            if(ms===2200 || ms===5000)limits.set(ms,fn);
+            return schedule(fn,ms,...args);
+        };
+        giveAnswer(p,'spelling','cat');
+        const a=voice.played[0],late=a?.onended;
+        if(fault==='off'||fault==='unconfirmed')assert.equal(voice.played.length,0);
+        if(fault==='error')a.onerror();
+        if(fault==='blocked'){a.reject(new win.DOMException('blocked','NotAllowedError'));await turn();}
+        if(fault==='stalled')a.onplaying();
+        timer.fire();
+        if(fault==='pending'||fault==='stalled'){
+            assert.equal(p.writes.length,0);
+            limits.get(fault==='pending'?2200:5000)();
+        }
+        await turn();late?.();await turn();
+        assert.equal(run('answerPlayback'),null,fault);
+        assert.deepEqual(p.writes.map(r=>[r.score,r.totalWords]),[[1,1]],fault);
+        assert.equal(p.sessions[0].id,id);assert.deepEqual(p.sessions.slice(1),p.old);
+    }
+});
+
+test('答后重读与手动发音、暂停、后台或暂存恢复交错时，过期声音不能推进或开麦',async t=>{
+    for(const action of ['manual','pause','hidden','leave']){
+        const p=await selfCheckFixture(t),{el,win,voice,mics,run}=p;
+        const mode=action==='pause'?'typing-words':'spelling';
+        const id=await startListenQuiz(p,mode,listenPair,false),timer=feedbackTimer(win);
+        giveAnswer(p,mode,'cat');const first=voice.played[0];first.readyState=4;first.onplaying();
+        const late=first.onended;timer.fire();assert.equal(run('currentWordIndex'),0);
+        if(action==='manual')el('speak-again-button').click();
+        if(action==='pause')el('typing-pause').click();
+        if(action==='hidden')setVisibility(win,true);
+        if(action==='leave')el('back-to-menu-button').click();
+        late();await turn();timer.empty();assert.equal(run('currentWordIndex'),0);
+        assert.equal(p.drafts.get(id).summary.answered,1);
+        if(action==='leave'){
+            await saveAndLeave(p);await resumeListening(p);timer.empty();
+            assert.equal(voice.played.length,1);assert.equal(run('activeDraft.id'),id);
+            el('next-button').click();
+        }else{
+            if(action==='manual')p.play();
+            if(action==='pause')el('typing-resume').click();
+            if(action==='hidden')setVisibility(win,false);
+            timer.fire();
+        }
+        late();await turn();assert.equal(run('currentWordIndex'),1);
+        assert.equal(mics.length,0);assert.equal(p.writes.length,0);
+        assert.equal(voice.played.length,action==='manual'?2:1);
+    }
+});
+
+test('答后重读在本机偏好保存被拒时仍能关闭，不影响出题、手动重听和结算',async t=>{
+    const p=await selfCheckFixture(t),{win,el,voice}=p;
+    const prototype=Object.getPrototypeOf(win.localStorage),write=prototype.setItem;
+    prototype.setItem=function(k,v){if(k==='voice.answerReplay')throw Error('拒绝');return write.call(this,k,v)};
+    el('answer-replay-checkbox').click();assert.match(el('voice-warning').textContent,/未能保存/);
+    assert(!el('typing-answer-replay').checked);
+    await startListenQuiz(p,'spelling',[listenPair[0]],true);
+    assert.equal(voice.played.length,1);p.play();
+    const timer=feedbackTimer(win);giveAnswer(p,'spelling','cat');
+    assert.equal(voice.played.length,1);
+    el('speak-again-button').click();assert.equal(voice.played.length,2);p.play();
+    timer.fire();await turn();await turn();assert.equal(p.writes[0].score,1);
+});
 
 test('短语连播在单词卡和跟打中可重听，暂停、半词和换卡不触发旧题自检或结算',async t=>{
     for(const mode of ['flashcard','typing-words']){

@@ -6375,7 +6375,7 @@ shine#发光"></textarea>
                     <label>英文字号<select id="typing-size">
                         <option value="normal">标准</option><option value="large">大号</option><option value="xl">特大</option>
                     </select></label>
-                    <label>单词朗读<select id="typing-read">
+                    <label>出题时朗读<select id="typing-read">
                         <option value="default">跟随主页</option><option value="each">每遍朗读</option>
                         <option value="first">每词首遍</option><option value="manual">手动朗读</option>
                     </select></label>
@@ -6389,6 +6389,7 @@ shine#发光"></textarea>
                     <label><input type="checkbox" id="typing-phonetic">音标</label>
                     <label><input type="checkbox" id="typing-sounds">跟打音效</label>
                     <label><input type="checkbox" id="typing-example">显示例句</label>
+                    <label class="typing-voice-fallback"><input type="checkbox" id="typing-answer-replay">拼对或拼错后重读正确单词</label>
                     <label class="typing-voice-fallback"><input type="checkbox" id="typing-browser">跟打时允许浏览器备用朗读</label>
                 </div>
                 <p id="typing-voice-note">口音和语速也用于其他练习。</p>
@@ -6624,8 +6625,12 @@ shine#发光"></textarea>
                 <div class="settings-group">
                     <div class="settings-group-title">朗读与显示</div>
                     <div class="settings-row">
-                        <div><label for="auto-speak-checkbox" class="settings-row-label">自动读出单词</label><div class="settings-row-desc">练习时自动朗读当前单词</div></div>
+                        <div><label for="auto-speak-checkbox" class="settings-row-label">出题时自动朗读</label><div class="settings-row-desc">进入新题时朗读单词</div></div>
                         <input type="checkbox" class="settings-checkbox" id="auto-speak-checkbox" checked>
+                    </div>
+                    <div class="settings-row">
+                        <div><label for="answer-replay-checkbox" class="settings-row-label">答后自动重读</label><div class="settings-row-desc" id="answer-replay-desc">拼写、听写和看词打字时，拼对或拼错都重读一次正确单词。仅保存在本机。</div></div>
+                        <input type="checkbox" class="settings-checkbox" id="answer-replay-checkbox" aria-describedby="answer-replay-desc" checked>
                     </div>
                     <div class="settings-row">
                         <div><label for="listening-dictation-default-checkbox" class="settings-row-label">默认开启听音盲默</label><div class="settings-row-desc">练习时默认隐藏中文释义，仅凭朗读听写单词（校内标准盲默）</div></div>
@@ -7326,6 +7331,9 @@ shine#发光"></textarea>
         const fileUpload = document.getElementById('file-upload');
         const startButton = document.getElementById('start-button');
         const autoSpeakCheckbox = document.getElementById('auto-speak-checkbox'); 
+        const answerReplayCheckbox=document.getElementById('answer-replay-checkbox');
+        const typingAnswerReplay=typingUI('answer-replay');
+        answerReplayCheckbox.checked=typingAnswerReplay.checked=readPreference('voice.answerReplay')!=='false';
         const voicePrefs={accent:readPreference('voice.accent')==='uk'?'uk':'us',rate:voiceRate(readPreference('voice.rate'))};
         const voicePreview=document.getElementById('voice-preview');
         const voiceResult=document.getElementById('voice-result');
@@ -10141,10 +10149,12 @@ shine#发光"></textarea>
         // 只在本次判对或完成跟拼时启动。恢复草稿仅重绘反馈，不因打开旧进度自动结算。
         const correctFeedbackMs=1000;
         let correctAdvance=null;
+        let answerPlayback=null;
         function pauseCorrectAdvance(){
             if(!correctAdvance)return;
             clearTimeout(correctAdvance.timer);
             correctAdvance.timer=null;
+            correctAdvance.feedbackShown=false;
         }
         function cancelCorrectAdvance(){
             pauseCorrectAdvance();
@@ -10160,19 +10170,26 @@ shine#发光"></textarea>
                 clockWarning.hidden && !section.inert && section.style.display==='block' && draft.pausedAt==null &&
                 !job.replay && index===draftPosition(kind) && item===draftItems(kind)[index];
             if(!ready())return;
+            // 正确提示与答后重读并行。短词仍停留一秒，长短语等最后一段播完。
+            if(job.feedbackShown){
+                if(answerPlayback?.item===item)return;
+                correctAdvance=null;
+                advance();
+                return;
+            }
             const timer=job.timer=setTimeout(()=>{
                 if(job!==correctAdvance || job.timer!==timer)return;
                 job.timer=null;
                 if(!ready())return;
-                correctAdvance=null;
-                advance();
+                job.feedbackShown=true;
+                resumeCorrectAdvance();
             },correctFeedbackMs);
         }
         function scheduleCorrectAdvance(item,advance){
             cancelCorrectAdvance();
             const draft=activeDraft;
             if(!draft || !practiceOwner)return;
-            correctAdvance={draft,index:draftPosition(draft.kind),item,advance,timer:null};
+            correctAdvance={draft,index:draftPosition(draft.kind),item,advance,timer:null,feedbackShown:false};
             resumeCorrectAdvance();
         }
         // 同一场次最多一个写事务。等待期间只合并游标，每题保留最后一次未确认的变化。
@@ -11130,11 +11147,51 @@ shine#发光"></textarea>
         function voiceSources() {
             return youdaoCheckbox.checked ? ['youdao'] : [];
         }
+        function practiceVoiceOptions(){
+            return {...voicePrefs,sources:voiceSources(),browser:browserVoiceCheckbox.checked && (!typingRound || typingPrefs.browser)};
+        }
+        // 答后只读本题的正确词，不进入听写放行、跟读自检或判分流程。
+        function replayAnswer(item){
+            if(!answerReplayCheckbox.checked || !sharedSettingsReady || inBackground() || quizInputBlocked() ||
+                !practiceOwner || practiceOwner.invalidated || practiceOwner.accessLost || submittedSession ||
+                activeDraft?.kind!=='quiz' || activeDraft.owner!==practiceOwner || activeDraft.profilePaused ||
+                activeDraft.pausedAt!=null || quizSection.style.display!=='block' || words[currentWordIndex]!==item)return;
+            const text=spokenHeadword(item.english), options=practiceVoiceOptions();
+            if(!text || (!options.sources.length && !options.browser))return;
+            // 连续按错时，正在播放的同一次提示不从头打断重播。
+            if(typingRound?.phase==='wrong' && answerPlayback?.item===item)return;
+            if(isListeningForPronunciation)stopListeningForWord();
+            const playback=answerPlayback={item,timer:null};
+            const stopped=()=>{
+                clearTimeout(playback.timer);
+                if(answerPlayback!==playback)return;
+                answerPlayback=null;
+                const job=correctAdvance;
+                if(job?.item===item && job.feedbackShown){
+                    queueMicrotask(()=>{if(job===correctAdvance)resumeCorrectAdvance();});
+                }
+            };
+            // 自动重读不得因网络无响应或播放器缺少结束事件而卡住下一题。
+            const limit=ms=>{
+                clearTimeout(playback.timer);
+                playback.timer=setTimeout(()=>{
+                    if(answerPlayback===playback)pronunciation.stop();
+                },ms);
+            };
+            try{
+                unlockAudioContext();
+                limit(2200);
+                pronunciation.speak(item.english,{...options,manual:false,stopped,
+                    started:()=>limit(Math.max(5000,Math.ceil(text.length*350/options.rate)))});
+            }catch{
+                stopped();
+                showVoiceStatus('本次重读未能播放，可点发音按钮重听。','warn');
+            }
+        }
         function speak(text,ended,manual=true,options={}) {
             if (!text || voicePaused() || activeDraft?.profilePaused) return;
             stopListeningForWord();
             unlockAudioContext();
-            const browser=browserVoiceCheckbox.checked && (!typingRound || typingPrefs.browser);
             // 答对后主动重听，等本次播放结束（含失败、取消）再切题，避免截断短语。
             const job=correctAdvance;
             if(manual && job?.item.english===text && spokenHeadword(text)){
@@ -11148,7 +11205,7 @@ shine#发光"></textarea>
                     resumeCorrectAdvance();
                 }};
             }
-            pronunciation.speak(text,{...voicePrefs,sources:voiceSources(),browser,manual,ended,...options});
+            pronunciation.speak(text,{...practiceVoiceOptions(),manual,ended,...options});
         }
         // 听写和四选一共用播完条件。手动重播不撤销本题已确认的首次播放。
         function playListeningQuestion(state,manual,options,current,ready,failed) {
@@ -11647,6 +11704,7 @@ shine#发光"></textarea>
             nextButton.style.display = 'block';
             nextButton.focus();
             scheduleCorrectAdvance(words[currentWordIndex],advanceQuiz);
+            replayAnswer(words[currentWordIndex]);
         };
 
         const skipCorrectionTyping = () => {
@@ -11939,6 +11997,7 @@ shine#发光"></textarea>
             
             checkpoint(true);
             if(currentWord.wasCorrect)scheduleCorrectAdvance(currentWord,advanceQuiz);
+            replayAnswer(currentWord);
             if (showExampleSentenceEnabled) {
                  // 直接从缓存读取，无需等待（预加载已完成）
                  showExampleSentenceForWord(words[currentWordIndex]);
@@ -12296,6 +12355,7 @@ shine#发光"></textarea>
                 typingHint('从头再试一次','incorrect');
                 try { playGentleWrongSound(typingSounds()); } catch (e) {}
                 checkpoint();
+                replayAnswer(round.word);
                 round.timer = setTimeout(()=>{
                     if (!liveTyping(round)) return;
                     round.phase = 'input';
@@ -12320,6 +12380,7 @@ shine#发光"></textarea>
             englishInput.value = '';
             checkpoint(true);
             scheduleCorrectAdvance(round.word,advanceQuiz);
+            replayAnswer(round.word);
         };
 
         const showNextWord = () => {
@@ -15167,6 +15228,15 @@ shine#发光"></textarea>
                 voiceResult.textContent=previewHint;
                 syncVoiceControls();
                 if (!rememberPreference(key,String(box.checked))) voiceWarning.textContent='本次发音设置已生效，浏览器未能记住选择。';
+            });
+        }
+        for(const control of [answerReplayCheckbox,typingAnswerReplay]){
+            control.addEventListener('change',()=>{
+                answerReplayCheckbox.checked=typingAnswerReplay.checked=control.checked;
+                if(!control.checked && answerPlayback)pronunciation.stop();
+                const stored=rememberPreference('voice.answerReplay',String(control.checked));
+                const notice=control===typingAnswerReplay?typingUI('pref-notice'):voiceWarning;
+                notice.textContent=stored?(control===typingAnswerReplay?'':voiceHelp()):'重读设置已生效，本机未能保存。';
             });
         }
         autoSpeakCheckbox.addEventListener('change',()=>{

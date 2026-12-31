@@ -1048,7 +1048,7 @@ async function checkPersonalHistory(open,store,auth){
 }
 
 function releaseHelpers(open,store,auth) {
-    const person=async label=>{
+    const person=async (label,{answerReplay=true}={})=>{
         const known=new Set((await auth.listUsers()).users.map(u=>u.uid));
         const p=await open({width:1366,height:810});
         await ready(p);await fill(p,'welcome-user-input',label);
@@ -1059,7 +1059,9 @@ function releaseHelpers(open,store,auth) {
         const uid=created[0].uid;
         const profiles=store.collection(root+'/users/'+uid+'/profiles');
         const [ref]=await profiles.listDocuments();
-        await click(p,'settings-gear-button');await p.locator('#auto-speak-checkbox').uncheck();await click(p,'settings-close-button');
+        await click(p,'settings-gear-button');await p.locator('#auto-speak-checkbox').uncheck();
+        if(!answerReplay)await p.locator('#answer-replay-checkbox').uncheck();
+        await click(p,'settings-close-button');
         return {p,uid,ref,profiles};
     };
     const begin=async(p,items)=>{
@@ -2915,15 +2917,16 @@ async function checkPronunciation(open,store,auth) {
     await finished(0);
     await until(()=>requested.includes('dog'),'预取下一词');
     await click(p,'speak-again-button');await finished(1);
-    await followWord(p,'cat');await finished(2);
     await followWord(p,'cat');await finished(3);
-    await followWord(p,'dog');await finished(4);
+    await followWord(p,'cat');await finished(5);
+    await followWord(p,'dog');await finished(7);
     await followWord(p,'dog');await show(p,'score-display');
     const plays=await p.evaluate(()=>window.audioPlays);
     assert.deepEqual(plays.map(v=>[v.word,v.id,v.ended]),[
-        ['cat',0,true],['cat',0,true],['cat',0,true],['dog',1,true],['dog',1,true]
+        ['cat',0,true],['cat',0,true],['cat',0,true],['cat',0,true],['cat',0,true],
+        ['dog',1,true],['dog',1,true],['dog',1,true],['dog',1,true]
     ]);
-    assert(plays[3].ready>=2);
+    assert(plays[5].ready>=2);
     assert.deepEqual([...new Set(requested)].sort(),['cat','dog']);
     const after=await history(store,uid);
     for(const [id,data] of before)assert.deepEqual(after.get(id),data);
@@ -3001,6 +3004,7 @@ async function checkVoiceChoices(open,store,auth) {
     await p.locator('#typing-accent').selectOption('us');
     await p.locator('#typing-rate').selectOption('1.2');
     await p.locator('#typing-browser').uncheck();
+    await p.locator('#typing-answer-replay').uncheck();
     assert(await p.locator('#typing-break').evaluate(el=>el.scrollWidth<=el.clientWidth));
     await click(p,'typing-resume');
     assert.equal(await p.locator('#english-input').inputValue(),'wa');
@@ -3010,9 +3014,13 @@ async function checkVoiceChoices(open,store,auth) {
     assert.equal(await p.locator('#english-input').inputValue(),'wa');
     await click(p,'typing-pause');
     assert.equal(await p.locator('#typing-browser').isChecked(),false);
+    assert.equal(await p.locator('#typing-answer-replay').isChecked(),false);
+    assert.equal(await p.locator('#answer-replay-checkbox').isChecked(),false);
+    await p.locator('#typing-answer-replay').check();
     await click(p,'typing-resume');await p.keyboard.type('ter');
-    await checkSound(1,'tomato','2',1.2);
+    await checkSound(1,'water','2',1.2);await checkSound(2,'tomato','2',1.2);
     await followWord(p,'tomato');await show(p,'score-display');
+    await checkSound(3,'tomato','2',1.2);
     const after=await history(store,uid);
     for (const [id,data] of before)assert.deepEqual(after.get(id),data);
     const saved=[...after].filter(([id])=>!before.has(id)).map(([,row])=>row);
@@ -3026,7 +3034,9 @@ async function checkVoiceChoices(open,store,auth) {
 
 // 发音与续练、判分、设备同步联测。使用本机短音频，麦克风由测试替身记录调用。
 async function checkVoiceSafety(open,store,auth) {
-    const {person,one}=releaseHelpers(open,store,auth);
+    const {person:openPerson,one}=releaseHelpers(open,store,auth);
+    // 原有出题音频、自检与重听用例单独核对关闭答后重读时的次数和时序。
+    const person=label=>openPerson(label,{answerReplay:false});
     const start=async(p,text,mode='dictation')=>{
         await click(p,'hub-tab-custom');await fill(p,'word-input',text);
         const button=p.locator('#hub-custom-modes-grid [data-mode="'+mode+'"]');
@@ -3068,9 +3078,11 @@ async function checkVoiceSafety(open,store,auth) {
     };
 
     {
-        const {p,uid}=await person('答对自动继续');
+        const {p,uid}=await openPerson('答对自动继续');
         await p.setViewportSize({width:390,height:844});
         await onlyYoudao(p);
+        assert(await p.locator('#answer-replay-checkbox').isChecked());
+        await listen(p);
         await start(p,'cat#猫\nowl#猫头鹰','spelling');
         const [{id}]=(await readPracticeDrafts(p)).items;
         await p.evaluate(()=>{
@@ -3099,11 +3111,48 @@ async function checkVoiceSafety(open,store,auth) {
         const durations=[1,3].map(i=>Math.round(samples[i]-samples[i-1]));
         for(const ms of durations)assert(ms>=900 && ms<3000,'正确反馈停留 '+ms+'ms');
         assert.deepEqual(order.slice().sort(),['cat','owl']);
+        assert.deepEqual(await p.evaluate(()=>window.plays.map(e=>[e.audio,e.ended])),order.map(w=>[w,true]));
         const records=await history(store,uid);
         assert.deepEqual([...records].map(([key,row])=>[key,row.score,row.totalWords,row.sessionWords.map(w=>w.english)]),[[id,2,2,order]]);
         await until(async()=>(await readPracticeDrafts(p)).items.length===0,'自动完成后清除对应草稿');
         await p.context().close();
         console.log('PASS 窄屏拼写两题无需下一题按钮，原编号只结算一次，反馈毫秒 '+durations.join('/'));
+    }
+    {
+        const {p,uid}=await openPerson('答后重读');
+        await useMic(p);await p.reload();await isText(p,'current-user-display','答后重读');
+        await onlyYoudao(p);await listen(p);await click(p,'settings-gear-button');
+        await p.locator('#pronunciation-check-checkbox').check();
+        await click(p,'settings-close-button');
+        await start(p,'cat#猫','dictation');
+        const [{id}]=(await readPracticeDrafts(p)).items;
+        assert.equal(await heard(p,0),'cat');
+        await p.waitForFunction(()=>window.mic.length===1);
+        await answer(p,'car');assert.equal(await heard(p,1),'cat');
+        await show(p,'correction-skip-link');
+        assert.equal((await history(store,uid)).size,0);
+        await fill(p,'english-input','cat');assert.equal(await heard(p,2),'cat');
+        await show(p,'score-display');
+        assert.deepEqual(await p.evaluate(()=>[window.plays.length,window.mic]),[3,[['start',false],['abort',false]]]);
+        const rows=await history(store,uid);
+        assert.deepEqual([...rows].map(([key,r])=>[key,r.score,r.totalWords,r.sessionWords[0].wasCorrect]),[[id,0,1,false]]);
+        await click(p,'restart-button');await start(p,'owl#猫头鹰','typing-words');
+        await p.keyboard.type('x');assert.equal(await heard(p,3),'owl');
+        await p.locator('#feedback.incorrect').waitFor({state:'hidden'});
+        await click(p,'typing-pause');await p.locator('#typing-answer-replay').uncheck();await click(p,'typing-resume');
+        await p.keyboard.type('owl');await show(p,'score-display');
+        assert.equal(await p.evaluate(()=>window.plays.length),4);
+        await p.reload();await isText(p,'current-user-display','答后重读');
+        await click(p,'settings-gear-button');assert(!await p.locator('#answer-replay-checkbox').isChecked());
+        await click(p,'settings-close-button');await listen(p);
+        await start(p,'tea#茶','spelling');await answer(p,'tee');await show(p,'correction-skip-link');
+        assert.equal(await p.evaluate(()=>window.plays.length),0);
+        await click(p,'correction-guide-speak-btn');assert.equal(await heard(p,0),'tea');
+        await fill(p,'english-input','tea');await show(p,'score-display');
+        assert.equal(await p.evaluate(()=>window.plays.length),1);
+        assert.deepEqual((await history(store,uid)).get(id),rows.get(id));
+        await p.context().close();
+        console.log('PASS 答后重读默认开启，听写错词及纠正各播一次且不重开麦，跟打暂停页关闭后刷新仍能手动重听');
     }
     // 发音复查 P1，实际点击并核对本机草稿和模拟库的原件
     const prepareVoiceReview=async name=>{
@@ -3526,6 +3575,9 @@ async function checkVoiceSafety(open,store,auth) {
         await fill(b,'pair-code',invite);await click(b,'pair-confirm');await closeMessage(b,/同步已连接/);
         await isText(b,'current-user-display','自检甲');
         await until(async()=>!(await b.locator('#'+auto).isChecked()),'另一台设备收到自动朗读设置');
+        await click(b,'settings-gear-button');
+        assert(await b.locator('#answer-replay-checkbox').isChecked());
+        await b.locator('#answer-replay-checkbox').uncheck();await click(b,'settings-close-button');
         assert.equal((await preferences.get()).data().pronunciationCheck,undefined);
         await preferences.set({pronunciationCheck:true,soundEffects:true},{merge:true});
         await until(()=>b.locator('#sound-effects-checkbox').isChecked(),'旧版设置已到达另一台设备');
